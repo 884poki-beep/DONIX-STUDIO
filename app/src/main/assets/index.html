@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.4.4</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.4.5</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -853,18 +853,44 @@ function utauPrepare(src,rate,oto){
  let gain=Math.min(4,.75/peak);for(let i=0;i<x.length;i++)x[i]*=gain;
  return {pcm:x,rate,hz,period,marks,onset:Math.min(marks[0],Math.max(fixed,voicedStart))};
 }
+// Monophonic pitch-synchronous synthesis. Never blend the original voiced
+// vowel with the shifted vowel, and do not play two neighbouring notes together.
+const utauRenderCache=new WeakMap();
+function utauStableVoice(entry){
+ if(utauRenderCache.has(entry))return utauRenderCache.get(entry);
+ let src=entry.pcm,rate=entry.rate,period=entry.period,marks=entry.marks,first=marks[0],last=marks[marks.length-1],onset=Math.max(0,entry.onset||0);
+ // Find the first clearly periodic frame before the stored sustain, so that
+ // a voiced onset is pitch-corrected rather than left at the recording pitch.
+ let scanEnd=Math.min(first,Math.round(rate*.24)),step=Math.max(1,Math.round(rate*.008)),voiced=scanEnd;
+ let run=0,begin=0;for(let c=Math.round(rate*.018);c<=scanEnd;c+=step){let q=utauPitch(src,rate,c);if(q&&q.score>=.72){if(!run)begin=c;run++;if(run>=3){voiced=Math.max(0,begin-Math.round(rate*.012));break}}else run=0}
+ // In VCV the previous vowel can occupy the beginning. Skip that vowel,
+ // then keep at most the brief unvoiced consonant immediately before the new vowel.
+ let prefixStart=entry.pre?Math.max(0,onset-Math.round(rate*.055)):0;
+ let prefixEnd=Math.max(prefixStart,Math.min(onset,voiced, prefixStart+Math.round(rate*.075)));
+ if(entry.pre&&voiced<prefixStart)prefixEnd=prefixStart;
+ let stable=marks.filter((m,i)=>m>=Math.max(first+period,first+(last-first)*.12)&&m<=last-period&&m-period>=0&&m+period<src.length-1&&i>0&&Math.abs((m-marks[i-1])/period-1)<.20);
+ if(stable.length<2)stable=marks.filter(m=>m-period>=0&&m+period<src.length-1);
+ if(!stable.length)stable=marks;
+ let result={prefixStart,prefixEnd,stable};utauRenderCache.set(entry,result);return result;
+}
 function utauRenderUnit(entry,f,len,vib,velocity,clarity){
- let rate=UTAU_RATE,out=new Float32Array(len),weights=new Float32Array(len),src=entry.pcm,ratio=entry.rate/rate,period=entry.period,marks=entry.marks;
- // Keep the consonant at the recorded pitch and time; only the sustained
- // vowel is pitch-shifted using pitch-synchronous overlap-add.
- let attack=Math.min(Math.floor(len*.58),Math.round(entry.onset/ratio),Math.round(rate*(.10+.16*clarity/100))),fade=Math.max(1,Math.min(Math.round(rate*.014),Math.floor(attack*.4))),begin=Math.max(0,attack-fade),target=Math.max(1,rate/f),radius=Math.ceil(Math.max(period/ratio*1.35,target*1.05)),release=Math.max(1,Math.min(Math.round(rate*.025),Math.floor(len*.18)));
- for(let center=begin;center<len+radius;){
-  let progress=clamp((center-begin)/Math.max(1,len-begin),0,1),m=marks[Math.round(progress*(marks.length-1))];
-  for(let j=-radius;j<=radius;j++){let i=Math.round(center)+j,p=m+j*ratio;if(i<0||i>=len||p<0||p>=src.length-1)continue;let win=.5+.5*Math.cos(Math.PI*j/radius);out[i]+=sampleLinear(src,p)*win;weights[i]+=win}
-  let t=center/rate,v=Math.sin(t*Math.PI*2*5.4)*vib/100*.025*clamp((t-.12)*5,0,1);center+=target/(1+v);
- }
- for(let i=0;i<len;i++){let raw=weights[i]>.0001?out[i]/weights[i]:0,mix=clamp((i-begin)/fade,0,1),initial=i<attack&&attack?sampleLinear(src,i/attack*Math.max(0,entry.onset-1)):0,env=Math.min(1,i/Math.max(1,rate*.004),(len-i)/release);out[i]=clamp((initial*(1-mix)+raw*mix)*env*(.45+.55*velocity),-.95,.95)}
- return out;
+ let rate=UTAU_RATE,out=new Float32Array(len),src=entry.pcm,ratio=entry.rate/rate,period=entry.period,{prefixStart,prefixEnd,stable}=utauStableVoice(entry);
+ let attack=Math.min(Math.floor(len*.25),Math.round((prefixEnd-prefixStart)/ratio),Math.round(rate*(.025+.045*clarity/100))),release=Math.max(1,Math.min(Math.round(rate*.018),Math.floor(len*.18))),fade=Math.max(1,Math.min(Math.round(rate*.004),Math.floor(attack*.3)));
+ // Use one phase-locked pitch period at a time. Interpolate adjacent recorded
+ // periods at the same phase; this retains variation without a second pitch.
+ let phase=0;
+ for(let i=0;i<len;i++){
+  let t=i/rate,amp=(.45+.55*velocity),env=Math.min(1,i/Math.max(1,rate*.003),(len-i)/release);
+  if(i<attack){let p=prefixStart+i/Math.max(1,attack)*(prefixEnd-prefixStart);out[i]=sampleLinear(src,p)*env*amp*Math.min(1,(attack-i)/fade);continue}
+  let progress=clamp((i-attack)/Math.max(1,len-attack),0,1),idx=progress*(stable.length-1),j=Math.floor(idx),mix=idx-j;
+  let m1=stable[j],m2=stable[Math.min(j+1,stable.length-1)],rel=(phase-.5)*period;
+  // Period boundaries use symmetric phase-domain overlap to avoid discontinuities.
+  function grain(m){let p=clamp(m+rel,0,src.length-2),v=sampleLinear(src,p);let edge=Math.max(0,(Math.abs(phase-.5)-.36)/.14);if(edge>0){let q=clamp(p+(phase<.5?period:-period),0,src.length-2);v=v*(1-edge*.5)+sampleLinear(src,q)*edge*.5}return v}
+  let raw=grain(m1)*(1-mix)+grain(m2)*mix;
+  let onsetGain=Math.min(1,(i-attack)/Math.max(1,rate*.004));
+  out[i]=clamp(raw*env*amp*onsetGain,-.95,.95);
+  let vibr=Math.sin(t*Math.PI*2*5.4)*clamp(vib,0,100)/100*.018*clamp((t-.12)*5,0,1);phase=(phase+f*(1+vibr)/rate)%1;
+ }return out;
 }
 async function utauBuild(file,progress=()=>{}){
  const zip=utauZip(await file.arrayBuffer()),otos=[...zip.files.values()].filter(e=>/(?:^|\/)oto\.ini$/i.test(e.name)),entries=Object.create(null),vcv=Object.create(null),extras=Object.create(null),bad=[],groups=new Map();
@@ -919,11 +945,11 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
   if(k&&notes[k].beat>notes[k-1].beat+notes[k-1].length+.025)context='-';
   let [c,v]=synthPhone(unit,prev);lookup=unit==='ー'?({a:'あ',i:'い',u:'う',e:'え',o:'お',n:'ん'}[prev]||'あ'):unit;
   if(v){let linked=bank.vcv?.[context+' '+lookup],cv=bank.entries?.[lookup],fallback=bank.fallback?.[lookup];entry=mode==='cv'?cv:(linked||cv||fallback);if(!entry)missing.add(lookup);prev=v;context=v}else context='-';
-  let lead=entry?.pre&&k&&plan[k-1]?.entry&&!plan[k-1].entry.raw&&Math.abs(notes[k].beat-notes[k-1].beat-notes[k-1].length)<=.025?Math.min(entry.pre/1000,notes[k-1].length*sec*.22,.075):0;plan.push({entry,lead});
+  plan.push({entry,lead:0});
  }
  if(missing.size)throw Error('この音源に発音がありません：'+[...missing].join('・')+'。別の音源・発音方式を選ぶか、歌詞を調整してください。');
  for(let k=0;k<notes.length;k++){let n=notes[k],{entry,lead}=plan[k],pos=Math.round((n.beat-start)*sec*rate),early=Math.min(pos,Math.round(lead*rate)),len=Math.min(out.length-pos,Math.round(n.length*sec*rate)),f=440*2**((n.pitch-69)/12);
-  if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):utauRenderUnit(entry,f,len+early,vib,n.velocity,clarity);for(let i=0;i<chunk.length;i++){let at=pos-early+i;if(i<early){let mix=i/Math.max(1,early);out[at]=out[at]*(1-mix)+chunk[i]*mix}else out[at]=chunk[i]}}
+  if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):utauRenderUnit(entry,f,len,vib,n.velocity,clarity);out.set(chunk,pos)}
   if(k%8===0){progress(k+1,notes.length);await new Promise(r=>setTimeout(r,0))}
  }return {samples:out,start,rate};
 }
@@ -951,7 +977,7 @@ async function generateVocalSynth(t,voice,vib,mute,clarity=75){
  try{let progress=(a,b)=>libWait(true,'歌声を生成中… '+a+'/'+b),result=voice==='utau'?await renderUtau(notes,units,beatSec(),project.bars,vib,clarity,progress):voice==='clear'?await renderClearJapanese(notes,units,beatSec(),project.bars,vib,clarity,progress):await renderSynthMelody(notes,units,beatSec(),project.bars,voice,vib,progress);await addBlob(processedWav([result.samples],result.rate),'DONIX VOICE '+t.name+'.wav',null,result.start);let out=track();if(out&&out!==t&&mute){out.solo=t.solo;t.mute=true}draw();status('合成歌声を別の音声トラックに追加しました。元のMIDIは維持しています。'+(result.missing?.length?' 代替発音：'+result.missing.join('・'):''))}catch(e){libError(e)}finally{libWait(false)}
 }
 function drawVocalSynth(root,t){
- let p=featureSection(root,'DONIX VOCAL SYNTH / 日本語歌声合成','UTAU単独音・連続音・対応エクストラを使う試験版です。歌詞とMIDIから歌声を生成します。旧方式も比較用に残しています。');
+ let p=featureSection(root,'DONIX VOCAL SYNTH / 日本語歌声合成','UTAU単独音・連続音・対応エクストラを使う試験版です。二重発音を抑える単音生成方式です。歌詞とMIDIから歌声を生成します。旧方式も比較用に残しています。');
  utauControls(p);
  if(!t||t.type!=='midi'){p.append(node('div','hint','単音のMIDIメロディを選択してください。'),btn('＋ 歌声用MIDIトラック',()=>{if(!libCanNavigate())return;let tr=createTrack('midi','Vocal Melody');if(tr){draw();mrOpen(tr)}},'primary'));return}
  let input=node('textarea','vocalSynthLyrics'),summary=node('div','hint'),preview=node('div','vocalSynthPreview'),voice=select([['utau','UTAU / 録音音源（推奨）'],['clear','旧・日本語読み上げ音声'],['female','旧・女性風'],['male','旧・男性風'],['boy','旧・少年風'],['robot','旧・ロボット風'],['whisper','旧・息声風']],'utau',()=>{}),vib=number(15,0,100,5,()=>{}),clarity=number(75,0,100,5,()=>{}),mute=node('input');mute.type='checkbox';mute.checked=true;
