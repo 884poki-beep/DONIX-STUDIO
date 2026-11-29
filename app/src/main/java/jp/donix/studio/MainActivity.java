@@ -54,6 +54,12 @@ public class MainActivity extends Activity {
                     try{return new WebResourceResponse("text/plain","UTF-8",getAssets().open("GeneralUser-GS-LICENSE.txt"));}
                     catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
                 }
+                String assetPath=r.getUrl().toString();
+                if(assetPath.equals("https://studio.donix.invalid/Fender-Clean.sf2")||assetPath.equals("https://studio.donix.invalid/Fender-Jazz.sf2")){
+                    String asset=assetPath.endsWith("Fender-Clean.sf2")?"Fender-Clean.sf2":"Fender-Jazz.sf2";
+                    try{return new WebResourceResponse("application/octet-stream",null,getAssets().open(asset));}
+                    catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+                }
                 if("https".equals(r.getUrl().getScheme())||"http".equals(r.getUrl().getScheme()))return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
                 return null;
             }
