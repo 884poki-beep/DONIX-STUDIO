@@ -205,5 +205,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.2.5 >/dev/null 2>&1 || gh release create v1.2.5 --title 'DONIX STUDIO 1.2.5' --notes 'Choose separate project imports or combine selected MIDI files into one multitrack song. Android device testing required.' --prerelease
-          gh release upload v1.2.5 DONIX-STUDIO.apk --clobber
+          gh release view v1.2.6 >/dev/null 2>&1 || gh release create v1.2.6 --title 'DONIX STUDIO 1.2.6' --notes 'Tap timeline to seek during playback; whole-track duplication in clip long-press menu. Android device testing required.' --prerelease
+          gh release upload v1.2.6 DONIX-STUDIO.apk --clobber
