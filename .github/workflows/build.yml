@@ -205,5 +205,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.1.3 >/dev/null 2>&1 || gh release create v1.1.3 --title 'DONIX STUDIO 1.1.3' --notes 'Permanent expanded track mixer; sixteen synthesized DJ scratch, effects and vocal-style instruments, plus dedicated SF2 voice category. Device testing required.' --prerelease
-          gh release upload v1.1.3 DONIX-STUDIO.apk --clobber
+          gh release view v1.1.4 >/dev/null 2>&1 || gh release create v1.1.4 --title 'DONIX STUDIO 1.1.4' --notes 'Expand legacy projects to 512 bars, preserve deliberate length changes, and allow WAV/MIDI export end-bar selection. Device testing required.' --prerelease
+          gh release upload v1.1.4 DONIX-STUDIO.apk --clobber
