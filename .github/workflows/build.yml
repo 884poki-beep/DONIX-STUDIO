@@ -205,5 +205,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.1.0 >/dev/null 2>&1 || gh release create v1.1.0 --title 'DONIX STUDIO 1.1.0' --notes 'Local project library with version history, restore, studio navigation, audio deduplication and per-version backup. Android device testing required.' --prerelease
-          gh release upload v1.1.0 DONIX-STUDIO.apk --clobber
+          gh release view v1.1.1 >/dev/null 2>&1 || gh release create v1.1.1 --title 'DONIX STUDIO 1.1.1' --notes 'Rename projects from library or details while preserving all saved versions. Android device testing required.' --prerelease
+          gh release upload v1.1.1 DONIX-STUDIO.apk --clobber
