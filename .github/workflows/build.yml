@@ -67,6 +67,10 @@ jobs:
           fi
           echo "KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
           echo 'Existing signing key verified.'
+      - name: Check embedded JavaScript
+        run: |
+          python3 -c "import re,pathlib; p=pathlib.Path('app/src/main/assets/index.html').read_text(); pathlib.Path('/tmp/donix-studio-check.js').write_text(re.search(r'<script>([\s\S]*?)</script>',p).group(1))"
+          node --check /tmp/donix-studio-check.js
       - name: Build signed APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
@@ -84,5 +88,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.1.0 >/dev/null 2>&1 || gh release create v0.1.0 --title 'DONIX STUDIO 0.1.0' --notes 'Initial prototype; Android device testing required.' --prerelease
-          gh release upload v0.1.0 DONIX-STUDIO.apk --clobber
+          gh release view v0.2.0 >/dev/null 2>&1 || gh release create v0.2.0 --title 'DONIX STUDIO 0.2.0' --notes 'Full-screen touch MIDI editor; Android device testing required.' --prerelease
+          gh release upload v0.2.0 DONIX-STUDIO.apk --clobber
