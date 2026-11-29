@@ -269,5 +269,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.2 >/dev/null 2>&1 || gh release create v1.4.2 --title 'DONIX STUDIO 1.4.2' --notes 'Long-press a measure for MIDI input. Arrangement and track actions are available from the bottom toolbar. Existing sounds, voice synthesis and signing configuration are retained.' --prerelease
-          gh release upload v1.4.2 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.3 >/dev/null 2>&1 || gh release create v1.4.3 --title 'DONIX STUDIO 1.4.3' --notes 'Experimental offline UTAU CV ZIP import, recorded-sample singing and MIDI lyric rendering. Voicebanks are user supplied; Android testing required.' --prerelease
+          gh release upload v1.4.3 DONIX-STUDIO.apk --clobber
