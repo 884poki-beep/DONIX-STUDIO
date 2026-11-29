@@ -196,5 +196,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.0.0 >/dev/null 2>&1 || gh release create v1.0.0 --title 'DONIX STUDIO 1.0.0' --notes 'Arrangement-first mobile studio, track-add menu, swipe mixer, clip tools, adjustable playback loop, project notes and input monitoring. Device testing required.' --prerelease
-          gh release upload v1.0.0 DONIX-STUDIO.apk --clobber
+          gh release view v1.1.0 >/dev/null 2>&1 || gh release create v1.1.0 --title 'DONIX STUDIO 1.1.0' --notes 'Local project library with version history, restore, studio navigation, audio deduplication and per-version backup. Android device testing required.' --prerelease
+          gh release upload v1.1.0 DONIX-STUDIO.apk --clobber
