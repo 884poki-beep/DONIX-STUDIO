@@ -27,18 +27,52 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Restore and verify persistent signing key
+      - name: Restore and verify existing DONIX signing key
         env:
           DONIX_KEYSTORE: ${{ secrets.DONIX_KEYSTORE }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$DONIX_KEYSTORE" ]; then
-            echo '::error::DONIX_KEYSTORE is not configured; refusing to create an APK with a temporary key.'
+          set -euo pipefail
+          if [ -n "$SIGNING_KEY" ] && [ -n "$DONIX_KEYSTORE" ] && [ "$SIGNING_KEY" != "$DONIX_KEYSTORE" ]; then
+            echo '::error::Two different signing keys are configured. Keep only the intended key.'
             exit 1
           fi
-          mkdir -p ~/.android
-          printf '%s' "$DONIX_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
-          keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey >/dev/null
-      - run: gradle --no-daemon :app:assembleDebug
+          KEY_DATA="${SIGNING_KEY:-$DONIX_KEYSTORE}"
+          if [ -z "$KEY_DATA" ]; then
+            echo '::error::Register SIGNING_KEY or DONIX_KEYSTORE in repository secrets.'
+            exit 1
+          fi
+          if [ -n "$SIGNING_KEY" ] || [ -n "$KEYSTORE_PASSWORD$KEY_ALIAS$KEY_PASSWORD" ]; then
+            if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo '::error::Register all three existing credentials: KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.'
+              exit 1
+            fi
+            echo 'Using existing DONIX custom signing credentials.'
+          else
+            export KEYSTORE_PASSWORD=android KEY_ALIAS=androiddebugkey KEY_PASSWORD=android
+            echo 'Using standard Android debug signing credentials.'
+          fi
+          umask 077
+          KEYSTORE_FILE="$RUNNER_TEMP/donix-studio.jks"
+          if ! printf '%s' "$KEY_DATA" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"; then
+            echo '::error::Signing key is not valid Base64. Paste the original full Base64 text.'
+            exit 1
+          fi
+          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo '::error::Signing key could not be opened with the configured password and alias. Check the original credentials.'
+            exit 1
+          fi
+          echo "KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo 'Existing signing key verified.'
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'androiddebugkey' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'android' }}
+        run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
