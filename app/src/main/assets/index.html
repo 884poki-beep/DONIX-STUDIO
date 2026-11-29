@@ -734,7 +734,7 @@ async function renderSynthMelody(notes,units,sec,bars,voice,vib,progress=()=>{})
   let n=notes[k], [c,v]=synthPhone(units[k],prev);if(v)prev=v;
   let pos=Math.round((n.beat-start)*sec*rate),len=Math.min(out.length-pos,Math.max(1,Math.round(n.length*sec*rate))),f=440*Math.pow(2,(n.pitch-69)/12);
   if(v&&len>0){let table=synthTable(v,f,voice,cache),phase=0,lp=0,lastNoise=0,consonant=Math.min(len*.28,rate*(['s','sh','ts','ch','h','f','z','j'].some(x=>c.startsWith(x))?.085:.045)),attack=Math.min(rate*.014,len*.15),release=Math.min(rate*.028,len*.22);
-   for(let i=0;i<len;i++){let t=i/rate,noise=rnd(),hp=noise-lastNoise;lastNoise=noise;lp+=.16*(noise-lp);let vibr=voice==='robot'?0:Math.sin(2*Math.PI*5.4*t)*vib*.0045*Math.min(1,Math.max(0,(t-.12)*5));phase=(phase+f/rate*512*(1+vibr))%512;let ix=Math.floor(phase),a=table[ix]+(table[(ix+1)%512]-table[ix])*(phase-ix),env=Math.min(1,i/Math.max(1,attack),(len-i)/Math.max(1,release)),mix=c?Math.min(1,i/Math.max(1,consonant)):1;let pre=['n','m','r','y','w'].some(x=>c.startsWith(x))?.35*a:(.6*hp+.15*lp);if(c.startsWith('k')||c.startsWith('t')||c.startsWith('p'))pre*=Math.min(1,i/(rate*.009))*Math.exp(-i/(rate*.023));let voiced=a*(1-profile[2])+lp*profile[2]*2.5;out[pos+i]+=clamp((voiced*mix+pre*(1-mix))*.64*env*(.4+.6*n.velocity),-.95,.95)}
+   for(let i=0;i<len;i++){let t=i/rate,noise=rnd(),hp=noise-lastNoise;lastNoise=noise;lp+=.16*(noise-lp);let vibr=voice==='robot'?0:Math.sin(2*Math.PI*5.4*t)*clamp(vib,0,100)/100*.025*Math.min(1,Math.max(0,(t-.12)*5));phase=(phase+f/rate*512*(1+vibr))%512;let ix=Math.floor(phase),a=table[ix]+(table[(ix+1)%512]-table[ix])*(phase-ix),env=Math.min(1,i/Math.max(1,attack),(len-i)/Math.max(1,release)),mix=c?Math.min(1,i/Math.max(1,consonant)):1;let pre=['n','m','r','y','w'].some(x=>c.startsWith(x))?.35*a:(.6*hp+.15*lp);if(c.startsWith('k')||c.startsWith('t')||c.startsWith('p'))pre*=Math.min(1,i/(rate*.009))*Math.exp(-i/(rate*.023));let voiced=a*(1-profile[2])+lp*profile[2]*2.5;out[pos+i]+=clamp((voiced*mix+pre*(1-mix))*.64*env*(.4+.6*n.velocity),-.95,.95)}
   }
   if(k%24===0){progress(k+1,notes.length);await new Promise(r=>setTimeout(r,0))}
  }
@@ -745,7 +745,7 @@ async function generateVocalSynth(t,voice,vib,mute){
  if(project.tracks.length>=MAX_TRACKS){alert('トラック上限です。');return}
  let notes,units;try{notes=synthMelody(t,project.bars);units=notes.map(n=>cleanSynthLyric(n.lyric));if(units.some(x=>!x))throw Error('すべての音符に歌詞を割り当ててください。')}catch(e){alert(e.message);return}
  stop(false);libWait(true,'歌声を生成中…');
- try{let result=await renderSynthMelody(notes,units,beatSec(),project.bars,voice,vib,(a,b)=>libWait(true,'歌声を生成中… '+a+'/'+b));await addBlob(processedWav([result.samples],result.rate),'DONIX VOICE '+t.name+'.wav',null,result.start);let out=track();if(out&&out!==t&&mute)t.mute=true;draw();status('合成歌声を別の音声トラックに追加しました。元のMIDIは維持しています。')}catch(e){libError(e)}finally{libWait(false)}
+ try{let result=await renderSynthMelody(notes,units,beatSec(),project.bars,voice,vib,(a,b)=>libWait(true,'歌声を生成中… '+a+'/'+b));await addBlob(processedWav([result.samples],result.rate),'DONIX VOICE '+t.name+'.wav',null,result.start);let out=track();if(out&&out!==t&&mute){out.solo=t.solo;t.mute=true}draw();status('合成歌声を別の音声トラックに追加しました。元のMIDIは維持しています。')}catch(e){libError(e)}finally{libWait(false)}
 }
 function drawVocalSynth(root,t){
  let p=featureSection(root,'DONIX VOCAL SYNTH / 日本語歌声合成','軽量なフォルマント合成による電子的な歌声です。実録音ボイスや本家VOCALOIDのエンジンではありません。オフラインで動作します。');
