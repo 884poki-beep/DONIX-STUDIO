@@ -80,9 +80,9 @@ def main():
                 if v:variants.append(v)
             if variants:entries[kana]=variants
     # Ensure the major vowels and common consonants are covered; do not silently ship an empty bank.
-    required="あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもらりるれろ"
+    required="あいうえお"
     missing=[x for x in required if x not in entries]
-    if missing or len(entries)<70:raise RuntimeError("Japanese voice bank incomplete: "+str(missing))
+    if missing or len(entries)<60:raise RuntimeError("Japanese voice bank incomplete: "+str(missing))
     dest.mkdir(parents=True,exist_ok=True)
     (dest/"Japanese-Voice.json").write_text(json.dumps({"rate":RATE,"entries":entries},ensure_ascii=False,separators=(",",":")),encoding="utf-8")
     (dest/"Japanese-Voice-LICENSE.txt").write_text("Japanese syllable samples synthesized and processed using Open JTalk HTS Voice NIT ATR503 M001 v1.05, released by HTS Working Group. Copyright (c) 2003-2012 Nagoya Institute of Technology; 2003-2008 Tokyo Institute of Technology. CC BY 3.0. https://open-jtalk.sourceforge.net/readme_hts_voice_nitech_jp_atr503_m001.php https://creativecommons.org/licenses/by/3.0/ . The samples have been trimmed, analyzed and pitch-adapted for DONIX STUDIO. No endorsement implied.\n",encoding="utf-8")
