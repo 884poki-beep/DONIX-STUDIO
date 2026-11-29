@@ -71,14 +71,29 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
-            @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> callback,FileChooserParams params){if(picker!=null)picker.onReceiveValue(null);picker=callback;try{startActivityForResult(params.createIntent(),PICK);return true;}catch(Exception e){picker=null;callback.onReceiveValue(null);return true;}}
+            @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> callback,FileChooserParams params){if(picker!=null)picker.onReceiveValue(null);picker=callback;try{Intent intent=params.createIntent();if(params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE)intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(intent,PICK);return true;}catch(Exception e){picker=null;callback.onReceiveValue(null);return true;}}
             @Override public void onPermissionRequest(PermissionRequest request){runOnUiThread(()->{String origin=request.getOrigin().toString();if(!origin.equals("https://studio.donix.invalid/")&&!origin.equals("https://studio.donix.invalid")){request.deny();return;} boolean audio=false;for(String r:request.getResources())if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r))audio=true;if(!audio){request.deny();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else{if(mic!=null)mic.deny();mic=request;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);}});}
             @Override public void onPermissionRequestCanceled(PermissionRequest r){if(mic==r)mic=null;}
         });
         web.loadUrl(HOME);
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){super.onRequestPermissionsResult(code,perms,results);if(code==MIC&&mic!=null){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)mic.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else mic.deny();mic=null;}}
-    @Override protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);if(code==PICK&&picker!=null){picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));picker=null;}if(code==SAVE){Uri uri=(result==RESULT_OK&&data!=null)?data.getData():null;bridge.complete(uri);}}
+    @Override protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);if(code==PICK&&picker!=null){
+        ValueCallback<Uri[]> callback=picker;picker=null;
+        Uri[] uris=null;
+        if(result==RESULT_OK&&data!=null){
+            android.content.ClipData clip=data.getClipData();
+            if(clip!=null&&clip.getItemCount()>0){
+                java.util.LinkedHashSet<Uri> selectedUris=new java.util.LinkedHashSet<>();
+                for(int i=0;i<clip.getItemCount();i++){
+                    Uri uri=clip.getItemAt(i).getUri();
+                    if(uri!=null&&"content".equals(uri.getScheme()))selectedUris.add(uri);
+                }
+                if(!selectedUris.isEmpty())uris=selectedUris.toArray(new Uri[0]);
+            }else uris=WebChromeClient.FileChooserParams.parseResult(result,data);
+        }
+        callback.onReceiveValue(uris);
+    }if(code==SAVE){Uri uri=(result==RESULT_OK&&data!=null)?data.getData():null;bridge.complete(uri);}}
     private void result(boolean ok,String message){runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.donixSaveResult("+ok+","+JSONObject.quote(message)+")",null);});}
     public class ExportBridge {
         private File temp;private OutputStream out;private String name,mime;private boolean pending;
