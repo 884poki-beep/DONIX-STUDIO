@@ -205,5 +205,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.2.2 >/dev/null 2>&1 || gh release create v1.2.2 --title 'DONIX STUDIO 1.2.2' --notes 'Direct MIDI import from project library and track menu, additive track import, initial-note navigation, and generic file selection. Android device testing required.' --prerelease
-          gh release upload v1.2.2 DONIX-STUDIO.apk --clobber
+          gh release view v1.2.3 >/dev/null 2>&1 || gh release create v1.2.3 --title 'DONIX STUDIO 1.2.3' --notes 'Cut and paste arrangement clips, multi-measure ranges, and individual MIDI notes. Android device testing required.' --prerelease
+          gh release upload v1.2.3 DONIX-STUDIO.apk --clobber
