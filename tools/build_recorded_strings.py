@@ -2,9 +2,12 @@
 """Create compact mono SF2s from the pinned VSCO 2 CE CC0 recordings.
 One take per sampled pitch, natural vibrato sustain, looped with crossfade.
 """
-import array, json, math, pathlib, re, struct, subprocess, sys, tempfile
+import array, math, pathlib, re, struct, subprocess, sys, tempfile, time
+import urllib.error
 import urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+GIT_BLOB_LOCK = Lock()
 
 REV = "440300901dfe9275fd84e0b7763af1f8443ae62e"
 REPO = "sgossner/VSCO-2-CE"
@@ -13,14 +16,30 @@ ASSETS = pathlib.Path(sys.argv[1])
 ASSETS.mkdir(parents=True, exist_ok=True)
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent":"DONIX-Studio-build","Accept":"application/vnd.github+json"})
-    for attempt in range(3):
+    req = urllib.request.Request(url, headers={"User-Agent":"DONIX-Studio-build"})
+    for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
                 return r.read()
-        except Exception:
-            if attempt == 2:
+        except (urllib.error.URLError, TimeoutError) as e:
+            if attempt == 3:
                 raise
+            time.sleep(2 ** (attempt + 1))
+
+def git_run(*args):
+    return subprocess.check_output(["git", "-C", str(SOURCE), *args])
+
+# The public REST tree endpoint is rate-limited on shared Actions runners.
+# Fetch only tree metadata via Git instead. The pinned revision is unchanged.
+SOURCE_TEMP = tempfile.TemporaryDirectory(prefix="donix-vsco-")
+SOURCE = pathlib.Path(SOURCE_TEMP.name)
+git_run("init", "-q")
+git_run("remote", "add", "origin", "https://github.com/"+REPO+".git")
+git_run("config", "remote.origin.promisor", "true")
+git_run("config", "remote.origin.partialclonefilter", "blob:none")
+git_run("fetch", "--quiet", "--depth=1", "--filter=blob:none", "--no-tags", "origin", REV)
+if git_run("rev-parse", "FETCH_HEAD").decode().strip() != REV:
+    raise RuntimeError("Unexpected VSCO revision")
 
 def chunk(tag, data):
     return tag.encode("ascii") + struct.pack("<I",len(data)) + data + b"\0"*(len(data)%2)
@@ -90,7 +109,12 @@ def pitch_check(data,root):
 def load_take(item):
     root,path=item
     url="https://raw.githubusercontent.com/"+REPO+"/"+REV+"/"+urllib.parse.quote(path,safe="/")
-    raw=fetch(url)
+    try:
+        raw=fetch(url)
+    except (urllib.error.URLError, TimeoutError):
+        # Fetch the selected blob using Git transport if raw download fails.
+        with GIT_BLOB_LOCK:
+            raw=git_run('show',REV+':'+path)
     with tempfile.NamedTemporaryFile(suffix=".wav") as f:
         f.write(raw);f.flush()
         converted=subprocess.check_output(["ffmpeg","-v","error","-i",f.name,"-ac","1","-ar",str(RATE),"-t","5","-f","s16le","-"])
@@ -108,9 +132,7 @@ def load_take(item):
     else:ls=le=0
     return root,data,ls,le
 
-tree=json.loads(fetch(f"https://api.github.com/repos/{REPO}/git/trees/{REV}?recursive=1"))
-if tree.get("truncated"):raise RuntimeError("VSCO tree truncated")
-paths=[x["path"] for x in tree["tree"] if x.get("type")=="blob" and x["path"].lower().endswith(".wav")]
+paths=[p.decode("utf-8") for p in git_run("ls-tree","-r","--name-only","-z",REV).split(b"\0") if p and p.lower().endswith(b".wav")]
 specs=[
 ("Solo Violin","Real-Violin.sf2",40,"solo violin"),
 ("Violin Section","Real-Strings.sf2",48,"violin section"),
