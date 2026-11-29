@@ -232,5 +232,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.3.5 >/dev/null 2>&1 || gh release create v1.3.5 --title 'DONIX STUDIO 1.3.5' --notes 'Five color-coded studio categories with contextual sub-tabs, remembered navigation and separate save, export and sound management. Device testing required.' --prerelease
-          gh release upload v1.3.5 DONIX-STUDIO.apk --clobber
+          gh release view v1.3.6 >/dev/null 2>&1 || gh release create v1.3.6 --title 'DONIX STUDIO 1.3.6' --notes 'Responsive portrait/landscape studio layout, compact view menu, optional compact tracks, split landscape editor. Device testing required.' --prerelease
+          gh release upload v1.3.6 DONIX-STUDIO.apk --clobber
