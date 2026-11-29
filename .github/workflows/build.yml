@@ -176,6 +176,11 @@ jobs:
           const fs=require('fs');
           const s=fs.readFileSync('app/src/main/assets/index.html','utf8');
           const engine=s.slice(s.indexOf('const GM_GROUPS='),s.indexOf('function soundPicker('));
+          const android=fs.readFileSync('app/src/main/java/jp/donix/studio/MainActivity.java','utf8');
+          for(const asset of ['Guitar-Nylon.sf2','Fender-Clean.sf2','Fender-Jazz.sf2','Real-Kawai.sf2','Real-YamahaGrand.sf2','Real-BassFinger.sf2','Real-BassPick.sf2','Real-Violin.sf2','Real-Strings.sf2','Real-Viola.sf2','Real-Cello.sf2','Real-BlackPearl.sf2','Real-RedZeppelin.sf2']){
+            if(!android.includes('"'+asset+'"'))throw Error('Missing Android local asset route: '+asset);
+            if(!fs.existsSync('app/src/main/assets/'+asset))throw Error('Missing bundled asset: '+asset);
+          }
           const buffer=fs.readFileSync('app/src/main/assets/GeneralUser-GS.sf2');
           const sf=new Function('ab',engine+';return new DonixSF2(ab);')(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength));
           for(let i=0;i<128;i++){if(!sf.preset(0,i)?.zones.length)throw Error('Missing GM instrument '+i)}
@@ -201,6 +206,11 @@ jobs:
             if(!entry)throw Error('Missing recorded preset: '+name);
             const [b,p]=entry[0].split(':').map(Number),z=entry[1].zones[0];
             if(!bank.voice(c,mk(),b,p,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Sample scheduling failed '+name);
+            if(key==='real_nylon'){
+              let audible=0;for(const zone of entry[1].zones){for(let i=zone.start;i<zone.end;i+=8){if(Math.abs(bank.pcm[i])>32){audible++;break}}}
+              if(!audible)throw Error('Nylon bank contains no nonzero sample data');
+              for(const pitch of [40,45,50,55,59,60,64,72]){const match=entry[1].zones.find(z=>pitch>=z.key[0]&&pitch<=z.key[1]&&z.vel[0]<=83&&z.vel[1]>=83);if(match&&!bank.voice(c,mk(),b,p,pitch,0,.48,.65,[]))throw Error('Nylon guitar note scheduling failed '+pitch)}
+            }
             console.log(name+' passed');
           }
           console.log('128 GM instruments, eight drum kits, two Fender banks and ten additional recorded banks passed SF2 checks');
@@ -222,5 +232,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.3.1 >/dev/null 2>&1 || gh release create v1.3.1 --title 'DONIX STUDIO 1.3.1' --notes 'Whole-track selection, automatic chord analysis and independent strum/arpeggio generation, long-press select all with range copy/cut. Android device testing required.' --prerelease
-          gh release upload v1.3.1 DONIX-STUDIO.apk --clobber
+          gh release view v1.3.2 >/dev/null 2>&1 || gh release create v1.3.2 --title 'DONIX STUDIO 1.3.2' --notes 'Track instrument icons and labels, fix Android asset route for recorded nylon guitar, improve playback diagnostics and add saved independent 0–300% master output for playback and WAV. Device testing required.' --prerelease
+          gh release upload v1.3.2 DONIX-STUDIO.apk --clobber
