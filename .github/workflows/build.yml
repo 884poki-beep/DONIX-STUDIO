@@ -205,5 +205,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.1.5 >/dev/null 2>&1 || gh release create v1.1.5 --title 'DONIX STUDIO 1.1.5' --notes 'Song section markers, chord generation, track reordering, multi-bar copy/paste and reusable artist artwork. Device testing required.' --prerelease
-          gh release upload v1.1.5 DONIX-STUDIO.apk --clobber
+          gh release view v1.1.6 >/dev/null 2>&1 || gh release create v1.1.6 --title 'DONIX STUDIO 1.1.6' --notes 'Rotary PAN controls in track headers and mixer, L/C/R presets, live panning. Android device testing required.' --prerelease
+          gh release upload v1.1.6 DONIX-STUDIO.apk --clobber
