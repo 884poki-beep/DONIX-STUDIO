@@ -269,5 +269,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.5 >/dev/null 2>&1 || gh release create v1.4.5 --title 'DONIX STUDIO 1.4.5' --notes 'Monophonic UTAU vocal rendering: prevent recorded-pitch and shifted-pitch overlap, prevent overlap between neighbouring notes. Existing banks retained.' --prerelease
-          gh release upload v1.4.5 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.6 >/dev/null 2>&1 || gh release create v1.4.6 --title 'DONIX STUDIO 1.4.6' --notes 'UTAU articulation-first experimental renderer: preserve recorded consonants and source-period formants; CV-first default with VCV and extra options retained.' --prerelease
+          gh release upload v1.4.6 DONIX-STUDIO.apk --clobber
