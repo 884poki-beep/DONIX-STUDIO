@@ -61,6 +61,10 @@ public class MainActivity extends Activity {
                     catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
                 }
                 String realAsset=r.getUrl().getLastPathSegment();
+                if("https".equals(r.getUrl().getScheme())&&"studio.donix.invalid".equals(r.getUrl().getHost())&&("Japanese-Voice.json".equals(realAsset)||"Japanese-Voice-LICENSE.txt".equals(realAsset))){
+                    try{return new WebResourceResponse(realAsset.endsWith(".json")?"application/json":"text/plain","UTF-8",getAssets().open(realAsset));}
+                    catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+                }
                 if("https".equals(r.getUrl().getScheme())&&"studio.donix.invalid".equals(r.getUrl().getHost())&&realAsset!=null&&java.util.Arrays.asList("Guitar-Nylon.sf2","Real-Kawai.sf2","Real-YamahaGrand.sf2","Real-BassFinger.sf2","Real-BassPick.sf2","Real-Violin.sf2","Real-Strings.sf2","Real-Viola.sf2","Real-Cello.sf2","Real-BlackPearl.sf2","Real-RedZeppelin.sf2","Real-Sample-LICENSE.txt").contains(realAsset)){
                     boolean license=realAsset.endsWith(".txt");
                     try{return new WebResourceResponse(license?"text/plain":"application/octet-stream",license?"UTF-8":null,getAssets().open(realAsset));}
