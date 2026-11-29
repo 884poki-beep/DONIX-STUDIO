@@ -738,13 +738,13 @@ async function applyMidiImport(file,m,asNew,bar=1){
  if(asNew){libResetStudio();libProjectId=null;libVersionId=null;libBaseline=null;project={version:1,name:file.name.replace(/\.[^.]+$/,'')||'Imported MIDI',bpm:m.bpm,bars:MAX_BARS,workspaceVersion:1,tracks:[]};buffers.clear();updateMasterFX('reverb',.12);updateMasterFX('chorus',0);updateMastering()}
  else project.bars=plan.bars;
  let first=null;for(const g of plan.tracks){let t=createTrack(g.ch===9?'drum':'midi',g.name);t.instrument=g.ch===9?'sfkit_0':'gm_'+g.program;t.notes=g.notes;t.volume=g.volume;t.pan=g.pan;if(!first)first=t.id}
- selected=first;studioSelection=null;editBar=Math.max(0,bar-1);tab='edit';sync();libShow('studio');draw();jumpToBar(bar);status('MIDI取り込み完了：'+plan.tracks.length+'トラック');
+ selected=first;studioSelection=null;editBar=Math.max(0,bar-1);tab='edit';sync();libShow('studio');draw();let firstBeat=plan.tracks.reduce((min,t)=>t.notes.reduce((n,x)=>Math.min(n,x.beat),min),Infinity);jumpToBar(Number.isFinite(firstBeat)?Math.floor(firstBeat/4)+1:bar);status('MIDI取り込み完了：'+plan.tracks.length+'トラック');
  if(asNew){let ok=await libSaveVersion('MIDI取り込み',true);if(ok)status('MIDIを新規プロジェクトとして保存しました。')}else alert('MIDIを追加しました。保存ボタンで履歴に保存できます。');
 }
 async function importMidi(file){
  if(!libCanNavigate())return;if(file.size>16*1024*1024)throw Error('MIDIは16MBまでです');
  let origin=project,mode=libMode,m=parseMidi(await file.arrayBuffer());if(origin!==project||mode!==libMode||!libCanNavigate())return;
- let p=studioDialog('MIDIファイル取り込み');p.append(node('strong','',file.name),node('div','hint',m.tracks.length+'トラック / '+m.bars+'小節 / BPM '+m.bpm+' / '+m.tracks.reduce((n,t)=>n+t.notes.length,0)+'音符'));
+ let p=studioDialog('MIDIファイル取り込み');p.append(node('strong','',file.name),node('div','hint',m.tracks.length+'トラック / '+m.bars+'小節 / BPM '+m.bpm+' / '+m.tracks.reduce((n,t)=>n+t.notes.length,0)+'音符'));let firstBeat=m.tracks.reduce((min,t)=>t.notes.reduce((n,x)=>Math.min(n,x.beat),min),Infinity);if(firstBeat>=4)p.append(node('div','hint','最初の音符は '+(Math.floor(firstBeat/4)+1)+' 小節目からです。先頭の空白小節も維持します。'));
  for(let g of m.tracks.slice(0,8))p.append(node('div','hint',g.name+' · '+(g.ch===9?'Drums':GM_NAMES.get('gm_'+g.program)||'MIDI')+' · '+g.notes.length+'音符'));
  for(let w of m.warnings)p.append(node('div','hint',w));
  p.append(btn('新規プロジェクトとして開く',()=>applyMidiImport(file,m,true),'primary'));
