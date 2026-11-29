@@ -1,0 +1,60 @@
+package jp.donix.studio;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.Base64;
+import android.webkit.*;
+import android.graphics.Color;
+import android.view.View;
+import android.view.WindowInsets;
+import java.io.*;
+import org.json.JSONObject;
+
+public class MainActivity extends Activity {
+    private WebView web;
+    private ValueCallback<Uri[]> picker;
+    private PermissionRequest mic;
+    private static final int PICK=10, SAVE=11, MIC=12;
+    private static final String HOME="https://studio.donix.invalid/index.html";
+    private final ExportBridge bridge=new ExportBridge();
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        getWindow().setStatusBarColor(Color.rgb(16,19,25)); getWindow().setNavigationBarColor(Color.rgb(16,19,25));
+        web=new WebView(this);web.setBackgroundColor(Color.rgb(16,19,25));
+        if(android.os.Build.VERSION.SDK_INT>=35){web.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(i.left,i.top,i.right,i.bottom);return insets;});}
+        setContentView(web);
+        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMediaPlaybackRequiresUserGesture(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.addJavascriptInterface(bridge,"DonixNative");
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !r.getUrl().toString().equals(HOME);}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                if(HOME.equals(r.getUrl().toString())){try{return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));}catch(IOException ignored){}}
+                if("https".equals(r.getUrl().getScheme())||"http".equals(r.getUrl().getScheme()))return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
+                return null;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView w,ValueCallback<Uri[]> callback,FileChooserParams params){if(picker!=null)picker.onReceiveValue(null);picker=callback;try{startActivityForResult(params.createIntent(),PICK);return true;}catch(Exception e){picker=null;callback.onReceiveValue(null);return true;}}
+            @Override public void onPermissionRequest(PermissionRequest request){runOnUiThread(()->{String origin=request.getOrigin().toString();if(!origin.equals("https://studio.donix.invalid/")&&!origin.equals("https://studio.donix.invalid")){request.deny();return;} boolean audio=false;for(String r:request.getResources())if(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r))audio=true;if(!audio){request.deny();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else{if(mic!=null)mic.deny();mic=request;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);}});}
+            @Override public void onPermissionRequestCanceled(PermissionRequest r){if(mic==r)mic=null;}
+        });
+        web.loadUrl(HOME);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){super.onRequestPermissionsResult(code,perms,results);if(code==MIC&&mic!=null){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)mic.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else mic.deny();mic=null;}}
+    @Override protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);if(code==PICK&&picker!=null){picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,data));picker=null;}if(code==SAVE){Uri uri=(result==RESULT_OK&&data!=null)?data.getData():null;bridge.complete(uri);}}
+    private void result(boolean ok,String message){runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.donixSaveResult("+ok+","+JSONObject.quote(message)+")",null);});}
+    public class ExportBridge {
+        private File temp;private OutputStream out;private String name,mime;private boolean pending;
+        @JavascriptInterface public synchronized boolean begin(String n,String m){if(pending)return false;clear();try{temp=File.createTempFile("donix-",".tmp",getCacheDir());out=new BufferedOutputStream(new FileOutputStream(temp));name=n;mime=m;return true;}catch(Exception e){clear();return false;}}
+        @JavascriptInterface public synchronized boolean append(String data){if(out==null)return false;try{out.write(Base64.decode(data,Base64.DEFAULT));return true;}catch(Exception e){clear();return false;}}
+        @JavascriptInterface public synchronized boolean finish(){if(out==null||temp==null)return false;try{out.close();out=null;pending=true;}catch(Exception e){clear();return false;}runOnUiThread(()->{try{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(mime);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,SAVE);}catch(Exception e){clear();result(false,"保存先を開けませんでした。");}});return true;}
+        @JavascriptInterface public synchronized void cancel(){if(!pending)clear();}
+        synchronized void complete(Uri uri){if(!pending)return;if(uri==null){clear();result(false,"保存を中止しました。");return;}final File source=temp;new Thread(()->{boolean ok=false;try(InputStream in=new FileInputStream(source);OutputStream dest=getContentResolver().openOutputStream(uri,"w")){if(dest==null)throw new IOException("No output");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)dest.write(buf,0,n);ok=true;}catch(Exception ignored){}finally{clear();result(ok,ok?"保存しました。":"保存に失敗しました。");}}).start();}
+        private synchronized void clear(){try{if(out!=null)out.close();}catch(Exception ignored){}out=null;if(temp!=null)temp.delete();temp=null;pending=false;}
+    }
+    @Override protected void onDestroy(){if(mic!=null){mic.deny();mic=null;}if(picker!=null){picker.onReceiveValue(null);picker=null;}if(web!=null){web.removeJavascriptInterface("DonixNative");web.destroy();web=null;}super.onDestroy();}
+}
