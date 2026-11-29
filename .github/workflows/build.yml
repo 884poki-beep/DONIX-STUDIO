@@ -232,5 +232,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.3.2 >/dev/null 2>&1 || gh release create v1.3.2 --title 'DONIX STUDIO 1.3.2' --notes 'Track instrument icons and labels, fix Android asset route for recorded nylon guitar, improve playback diagnostics and add saved independent 0–300% master output for playback and WAV. Device testing required.' --prerelease
-          gh release upload v1.3.2 DONIX-STUDIO.apk --clobber
+          gh release view v1.3.3 >/dev/null 2>&1 || gh release create v1.3.3 --title 'DONIX STUDIO 1.3.3' --notes 'Remove manual guitar fretboard UI; retain automatic chord analysis, strum/arpeggio generation, chord input and pickup EQ. Device testing required.' --prerelease
+          gh release upload v1.3.3 DONIX-STUDIO.apk --clobber
