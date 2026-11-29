@@ -14,19 +14,30 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Use runner Android SDK
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            (yes || true) | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null
+            "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Restore persistent signing key if configured
+      - name: Restore and verify persistent signing key
         env:
           DONIX_KEYSTORE: ${{ secrets.DONIX_KEYSTORE }}
         run: |
-          if [ -n "$DONIX_KEYSTORE" ]; then
-            mkdir -p ~/.android
-            printf '%s' "$DONIX_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+          if [ -z "$DONIX_KEYSTORE" ]; then
+            echo '::error::DONIX_KEYSTORE is not configured; refusing to create an APK with a temporary key.'
+            exit 1
           fi
+          mkdir -p ~/.android
+          printf '%s' "$DONIX_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+          keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey >/dev/null
       - run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
