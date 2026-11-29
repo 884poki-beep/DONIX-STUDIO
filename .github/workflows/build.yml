@@ -269,5 +269,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.7 >/dev/null 2>&1 || gh release create v1.4.7 --title 'DONIX STUDIO 1.4.7' --notes 'Singing-only default: disable raw spoken onset and render the pitched singing component for the entire note. Previous articulation modes and explicit extra samples remain available.' --prerelease
-          gh release upload v1.4.7 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.8 >/dev/null 2>&1 || gh release create v1.4.8 --title 'DONIX STUDIO 1.4.8' --notes 'Experimental articulated singing-only mode: short gated unvoiced consonants and pitch-shifted voiced transitions, without replaying raw spoken syllables. Prior singing mode retained.' --prerelease
+          gh release upload v1.4.8 DONIX-STUDIO.apk --clobber
