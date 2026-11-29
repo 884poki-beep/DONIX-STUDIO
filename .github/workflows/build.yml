@@ -102,7 +102,16 @@ jobs:
           install -m 644 "$jazz" "$assets/Fender-Jazz.sf2"
           printf '%s\n' 'FreePats FSBS Electric Guitar Clean #1 and Clean #2 (Jazz), version 2026-08-07.' 'CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/' 'Source: https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html' > "$assets/FreePats-LICENSE.txt"
           ls -lh "$assets"/Fender-*.sf2
+      - name: Restore recorded instrument cache
+        id: recorded_samples
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/assets/Real-*.sf2
+            app/src/main/assets/Real-Sample-LICENSE.txt
+          key: donix-recorded-instruments-v1-${{ runner.os }}-${{ hashFiles('tools/build_recorded_strings.py') }}
       - name: Bundle real recorded piano, bass, drums and strings
+        if: steps.recorded_samples.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
