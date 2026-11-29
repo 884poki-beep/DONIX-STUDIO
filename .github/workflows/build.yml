@@ -91,5 +91,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.2.1 >/dev/null 2>&1 || gh release create v0.2.1 --title 'DONIX STUDIO 0.2.1' --notes 'Fix system bar overlap and one-tap note input/delete; Android device testing required.' --prerelease
-          gh release upload v0.2.1 DONIX-STUDIO.apk --clobber
+          gh release view v0.3.0 >/dev/null 2>&1 || gh release create v0.3.0 --title 'DONIX STUDIO 0.3.0' --notes '64 synthesized instrument presets, 6 drum kits and categorized sound selection. Android device testing required.' --prerelease
+          gh release upload v0.3.0 DONIX-STUDIO.apk --clobber
