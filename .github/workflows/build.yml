@@ -166,6 +166,179 @@ jobs:
           CC0: https://creativecommons.org/publicdomain/zero/1.0/
           NOTICE
           ls -lh "$assets"/Real-*.sf2
+      - name: Restore Japanese voice bank cache
+        id: japanese_voice
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/assets/Japanese-Voice.json
+            app/src/main/assets/Japanese-Voice-LICENSE.txt
+          key: donix-japanese-voice-v1-${{ runner.os }}-${{ hashFiles('tools/build_japanese_voice.py') }}
+      - name: Generate clear Japanese voice samples (CC BY 3.0)
+        if: steps.japanese_voice.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y open-jtalk open-jtalk-mecab-naist-jdic hts-voice-nitech-jp-atr503-m001 python3-numpy
+          voice=$(dpkg -L hts-voice-nitech-jp-atr503-m001 | grep '\.htsvoice
+        run: |
+          python3 -c "import re,pathlib; p=pathlib.Path('app/src/main/assets/index.html').read_text(); pathlib.Path('/tmp/donix-studio-check.js').write_text(re.search(r'<script>([\s\S]*?)</script>',p).group(1))"
+          node --check /tmp/donix-studio-check.js
+      - name: Validate bundled SF2 instruments
+        run: |
+          node <<'NODE'
+          const fs=require('fs');
+          const s=fs.readFileSync('app/src/main/assets/index.html','utf8');
+          const engine=s.slice(s.indexOf('const GM_GROUPS='),s.indexOf('function soundPicker('));
+          const android=fs.readFileSync('app/src/main/java/jp/donix/studio/MainActivity.java','utf8');
+          for(const asset of ['Guitar-Nylon.sf2','Fender-Clean.sf2','Fender-Jazz.sf2','Real-Kawai.sf2','Real-YamahaGrand.sf2','Real-BassFinger.sf2','Real-BassPick.sf2','Real-Violin.sf2','Real-Strings.sf2','Real-Viola.sf2','Real-Cello.sf2','Real-BlackPearl.sf2','Real-RedZeppelin.sf2']){
+            if(!android.includes('"'+asset+'"'))throw Error('Missing Android local asset route: '+asset);
+            if(!fs.existsSync('app/src/main/assets/'+asset))throw Error('Missing bundled asset: '+asset);
+          }
+          const buffer=fs.readFileSync('app/src/main/assets/GeneralUser-GS.sf2');
+          const sf=new Function('ab',engine+';return new DonixSF2(ab);')(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength));
+          for(let i=0;i<128;i++){if(!sf.preset(0,i)?.zones.length)throw Error('Missing GM instrument '+i)}
+          for(let i of [0,8,16,24,25,32,40,48]){if(!sf.preset(128,i)?.zones.length)throw Error('Missing drum kit '+i)}
+          const param=()=>({value:0,setValueAtTime(v,t){if(!Number.isFinite(v)||!Number.isFinite(t))throw Error('invalid parameter')},exponentialRampToValueAtTime(v,t){if(!(v>0)||!Number.isFinite(t))throw Error('invalid envelope')}});
+          const mk=()=>({playbackRate:param(),frequency:param(),gain:param(),Q:param(),pan:param(),connect(){},start(){},stop(){}});
+          const c={sampleRate:44100,createBufferSource:mk,createGain:mk,createBiquadFilter:mk,createStereoPanner:mk,createBuffer(ch,n,rate){let d=new Float32Array(n);return {length:n,sampleRate:rate,getChannelData(){return d}}}};
+          for(let i=0;i<128;i++){let z=sf.preset(0,i).zones[0];if(!sf.voice(c,mk(),0,i,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Voice test failed '+i)}
+          for(let kit of [0,8,16,24,25,32,40,48]){let z=sf.preset(128,kit).zones[0];if(!sf.voice(c,mk(),128,kit,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Drum test failed '+kit)}
+          for(const name of ['Fender-Clean.sf2','Fender-Jazz.sf2']){
+            const raw=fs.readFileSync('app/src/main/assets/'+name);
+            const guitar=new Function('ab',engine+';return new DonixSF2(ab);')(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+            const entry=[...guitar.presets.entries()].find(([k])=>k.startsWith('0:'))||[...guitar.presets.entries()].find(([k])=>!k.startsWith('128:'));
+            if(!entry)throw Error('Missing guitar preset: '+name);
+            const [bank,program]=entry[0].split(':').map(Number),z=entry[1].zones[0];
+            if(!guitar.voice(c,mk(),bank,program,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Guitar test failed '+name);
+            console.log(name+' sample scheduling passed');
+          }
+          const added=[['real_nylon','Guitar-Nylon.sf2'],['real_piano_kw','Real-Kawai.sf2'],['real_piano_ydp','Real-YamahaGrand.sf2'],['real_bass_finger','Real-BassFinger.sf2'],['real_bass_pick','Real-BassPick.sf2'],['real_violin','Real-Violin.sf2'],['real_strings','Real-Strings.sf2'],['real_viola','Real-Viola.sf2'],['real_cello','Real-Cello.sf2'],['real_drum_pearl','Real-BlackPearl.sf2'],['real_drum_zeppelin','Real-RedZeppelin.sf2']];
+          for(const [key,name] of added){
+            const raw=fs.readFileSync('app/src/main/assets/'+name);
+            const [bank,entry]=new Function('ab','key',engine+';const sf=new DonixSF2(ab);return [sf,selectRealPreset(sf,key)];')(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength),key);
+            if(!entry)throw Error('Missing recorded preset: '+name);
+            const [b,p]=entry[0].split(':').map(Number),z=entry[1].zones[0];
+            if(!bank.voice(c,mk(),b,p,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Sample scheduling failed '+name);
+            if(key==='real_nylon'){
+              let audible=0;for(const zone of entry[1].zones){for(let i=zone.start;i<zone.end;i+=8){if(Math.abs(bank.pcm[i])>32){audible++;break}}}
+              if(!audible)throw Error('Nylon bank contains no nonzero sample data');
+              for(const pitch of [40,45,50,55,59,60,64,72]){const match=entry[1].zones.find(z=>pitch>=z.key[0]&&pitch<=z.key[1]&&z.vel[0]<=83&&z.vel[1]>=83);if(match&&!bank.voice(c,mk(),b,p,pitch,0,.48,.65,[]))throw Error('Nylon guitar note scheduling failed '+pitch)}
+            }
+            console.log(name+' passed');
+          }
+          console.log('128 GM instruments, eight drum kits, two Fender banks and ten additional recorded banks passed SF2 checks');
+          NODE
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'androiddebugkey' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'android' }}
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DONIX-STUDIO-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
+          gh release view v1.4.1 >/dev/null 2>&1 || gh release create v1.4.1 --title 'DONIX STUDIO 1.4.1' --notes 'Clear Japanese speech-sample voice mode using Open JTalk HTS Voice NIT ATR503 M001 (CC BY 3.0), articulation control and short preview. Experimental singing synthesis; Android and intelligibility testing required.' --prerelease
+          gh release upload v1.4.1 DONIX-STUDIO.apk --clobber
+ | head -n1)
+          dictfile=$(dpkg -L open-jtalk-mecab-naist-jdic | grep '/sys\.dic
+        run: |
+          python3 -c "import re,pathlib; p=pathlib.Path('app/src/main/assets/index.html').read_text(); pathlib.Path('/tmp/donix-studio-check.js').write_text(re.search(r'<script>([\s\S]*?)</script>',p).group(1))"
+          node --check /tmp/donix-studio-check.js
+      - name: Validate bundled SF2 instruments
+        run: |
+          node <<'NODE'
+          const fs=require('fs');
+          const s=fs.readFileSync('app/src/main/assets/index.html','utf8');
+          const engine=s.slice(s.indexOf('const GM_GROUPS='),s.indexOf('function soundPicker('));
+          const android=fs.readFileSync('app/src/main/java/jp/donix/studio/MainActivity.java','utf8');
+          for(const asset of ['Guitar-Nylon.sf2','Fender-Clean.sf2','Fender-Jazz.sf2','Real-Kawai.sf2','Real-YamahaGrand.sf2','Real-BassFinger.sf2','Real-BassPick.sf2','Real-Violin.sf2','Real-Strings.sf2','Real-Viola.sf2','Real-Cello.sf2','Real-BlackPearl.sf2','Real-RedZeppelin.sf2']){
+            if(!android.includes('"'+asset+'"'))throw Error('Missing Android local asset route: '+asset);
+            if(!fs.existsSync('app/src/main/assets/'+asset))throw Error('Missing bundled asset: '+asset);
+          }
+          const buffer=fs.readFileSync('app/src/main/assets/GeneralUser-GS.sf2');
+          const sf=new Function('ab',engine+';return new DonixSF2(ab);')(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength));
+          for(let i=0;i<128;i++){if(!sf.preset(0,i)?.zones.length)throw Error('Missing GM instrument '+i)}
+          for(let i of [0,8,16,24,25,32,40,48]){if(!sf.preset(128,i)?.zones.length)throw Error('Missing drum kit '+i)}
+          const param=()=>({value:0,setValueAtTime(v,t){if(!Number.isFinite(v)||!Number.isFinite(t))throw Error('invalid parameter')},exponentialRampToValueAtTime(v,t){if(!(v>0)||!Number.isFinite(t))throw Error('invalid envelope')}});
+          const mk=()=>({playbackRate:param(),frequency:param(),gain:param(),Q:param(),pan:param(),connect(){},start(){},stop(){}});
+          const c={sampleRate:44100,createBufferSource:mk,createGain:mk,createBiquadFilter:mk,createStereoPanner:mk,createBuffer(ch,n,rate){let d=new Float32Array(n);return {length:n,sampleRate:rate,getChannelData(){return d}}}};
+          for(let i=0;i<128;i++){let z=sf.preset(0,i).zones[0];if(!sf.voice(c,mk(),0,i,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Voice test failed '+i)}
+          for(let kit of [0,8,16,24,25,32,40,48]){let z=sf.preset(128,kit).zones[0];if(!sf.voice(c,mk(),128,kit,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Drum test failed '+kit)}
+          for(const name of ['Fender-Clean.sf2','Fender-Jazz.sf2']){
+            const raw=fs.readFileSync('app/src/main/assets/'+name);
+            const guitar=new Function('ab',engine+';return new DonixSF2(ab);')(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+            const entry=[...guitar.presets.entries()].find(([k])=>k.startsWith('0:'))||[...guitar.presets.entries()].find(([k])=>!k.startsWith('128:'));
+            if(!entry)throw Error('Missing guitar preset: '+name);
+            const [bank,program]=entry[0].split(':').map(Number),z=entry[1].zones[0];
+            if(!guitar.voice(c,mk(),bank,program,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Guitar test failed '+name);
+            console.log(name+' sample scheduling passed');
+          }
+          const added=[['real_nylon','Guitar-Nylon.sf2'],['real_piano_kw','Real-Kawai.sf2'],['real_piano_ydp','Real-YamahaGrand.sf2'],['real_bass_finger','Real-BassFinger.sf2'],['real_bass_pick','Real-BassPick.sf2'],['real_violin','Real-Violin.sf2'],['real_strings','Real-Strings.sf2'],['real_viola','Real-Viola.sf2'],['real_cello','Real-Cello.sf2'],['real_drum_pearl','Real-BlackPearl.sf2'],['real_drum_zeppelin','Real-RedZeppelin.sf2']];
+          for(const [key,name] of added){
+            const raw=fs.readFileSync('app/src/main/assets/'+name);
+            const [bank,entry]=new Function('ab','key',engine+';const sf=new DonixSF2(ab);return [sf,selectRealPreset(sf,key)];')(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength),key);
+            if(!entry)throw Error('Missing recorded preset: '+name);
+            const [b,p]=entry[0].split(':').map(Number),z=entry[1].zones[0];
+            if(!bank.voice(c,mk(),b,p,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Sample scheduling failed '+name);
+            if(key==='real_nylon'){
+              let audible=0;for(const zone of entry[1].zones){for(let i=zone.start;i<zone.end;i+=8){if(Math.abs(bank.pcm[i])>32){audible++;break}}}
+              if(!audible)throw Error('Nylon bank contains no nonzero sample data');
+              for(const pitch of [40,45,50,55,59,60,64,72]){const match=entry[1].zones.find(z=>pitch>=z.key[0]&&pitch<=z.key[1]&&z.vel[0]<=83&&z.vel[1]>=83);if(match&&!bank.voice(c,mk(),b,p,pitch,0,.48,.65,[]))throw Error('Nylon guitar note scheduling failed '+pitch)}
+            }
+            console.log(name+' passed');
+          }
+          console.log('128 GM instruments, eight drum kits, two Fender banks and ten additional recorded banks passed SF2 checks');
+          NODE
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'androiddebugkey' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'android' }}
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DONIX-STUDIO-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
+          gh release view v1.4.1 >/dev/null 2>&1 || gh release create v1.4.1 --title 'DONIX STUDIO 1.4.1' --notes 'Experimental offline Japanese vocal synthesis with automatic kana-to-note assignment, lyric labels, five synthetic voice styles and audio-track rendering. Kana readings only; Android device and intelligibility testing required.' --prerelease
+          gh release upload v1.4.1 DONIX-STUDIO.apk --clobber
+ | head -n1)
+          test -f "$voice" && test -f "$dictfile"
+          /usr/bin/python3 tools/build_japanese_voice.py app/src/main/assets "$(dirname "$dictfile")" "$voice"
+      - name: Validate Japanese voice bank and Android asset route
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, base64
+          p=pathlib.Path('app/src/main/assets')
+          bank=json.loads((p/'Japanese-Voice.json').read_text())
+          assert bank['rate']==24000 and len(bank['entries'])>=60
+          for k in 'あいうえお':
+              assert bank['entries'][k]
+          for key,entries in bank['entries'].items():
+              for entry in entries:
+                  assert 60<=entry['hz']<=450
+                  assert len(base64.b64decode(entry['onset']))>2 and len(base64.b64decode(entry['cycle']))>2
+          assert (p/'Japanese-Voice-LICENSE.txt').stat().st_size>0
+          android=pathlib.Path('app/src/main/java/jp/donix/studio/MainActivity.java').read_text()
+          assert '"Japanese-Voice.json"' in android and '"Japanese-Voice-LICENSE.txt"' in android
+          print('Japanese voice bank validated:',len(bank['entries']))
+          PY
       - name: Check embedded JavaScript
         run: |
           python3 -c "import re,pathlib; p=pathlib.Path('app/src/main/assets/index.html').read_text(); pathlib.Path('/tmp/donix-studio-check.js').write_text(re.search(r'<script>([\s\S]*?)</script>',p).group(1))"
@@ -232,5 +405,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.0 >/dev/null 2>&1 || gh release create v1.4.0 --title 'DONIX STUDIO 1.4.0' --notes 'Experimental offline Japanese vocal synthesis with automatic kana-to-note assignment, lyric labels, five synthetic voice styles and audio-track rendering. Kana readings only; Android device and intelligibility testing required.' --prerelease
-          gh release upload v1.4.0 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.1 >/dev/null 2>&1 || gh release create v1.4.1 --title 'DONIX STUDIO 1.4.1' --notes 'Experimental offline Japanese vocal synthesis with automatic kana-to-note assignment, lyric labels, five synthetic voice styles and audio-track rendering. Kana readings only; Android device and intelligibility testing required.' --prerelease
+          gh release upload v1.4.1 DONIX-STUDIO.apk --clobber
