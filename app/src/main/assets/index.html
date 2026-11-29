@@ -160,11 +160,61 @@ async function ensureRealGuitar(key){if(realBanks.has(key))return realBanks.get(
 function playRealGuitar(c,out,key,pitch,when,dur,velocity,nodes){const b=realBanks.get(key);if(!b)throw Error('実機録音音源を準備してください');let preset=b.sf.preset(b.bank,b.program),vel=Math.max(1,Math.min(127,Math.round(velocity*127)));if(b.sf.voice(c,out,b.bank,b.program,pitch,when,dur,velocity,nodes))return;let candidates=preset.zones.filter(z=>vel>=z.vel[0]&&vel<=z.vel[1]);if(!candidates.length)candidates=preset.zones;let z=candidates.reduce((a,z)=>Math.min(Math.abs(pitch-z.key[0]),Math.abs(pitch-z.key[1]))<Math.min(Math.abs(pitch-a.key[0]),Math.abs(pitch-a.key[1]))?z:a);let p=clamp(pitch,z.key[0],z.key[1]);let v=clamp(vel,Math.max(1,z.vel[0]),Math.max(1,z.vel[1]))/127;if(!b.sf.voice(c,out,b.bank,b.program,pitch,when,dur,v,nodes,p))throw Error('音源の音域外です');}
 
 function isSF(key){return /^gm_\d+$|^sfkit_\d+$/.test(key)}
-function validInstrument(type,key){if(type==='audio')return 'piano';if(type==='drum'){if(isRealDrum(key))return key;if(/^sfkit_/.test(key)&&GM_NAMES.has(key))return key;if(typeof key==='string'&&key.startsWith('osc_')&&KIT_MAP.has(key.slice(4)))return key;return 'sfkit_'+(LEGACY_KIT[key]??0)}if(isRealSample(key)&&!isRealDrum(key))return key;if(/^gm_/.test(key)&&GM_NAMES.has(key))return key;if(typeof key==='string'&&key.startsWith('osc_')&&SOUND_MAP.has(key.slice(4)))return key;if(Object.hasOwn(LEGACY_GM,key))return 'gm_'+LEGACY_GM[key];return SOUND_MAP.has(key)?'osc_'+key:'gm_0'}
-function soundName(t){return REAL_SAMPLE_INFO.get(t.instrument)?.[1]||GM_NAMES.get(t.instrument)||(t.type==='drum'?KIT_MAP:SOUND_MAP).get(String(t.instrument).replace(/^osc_/,''))?.[1]||'Acoustic Grand Piano'}
+
+const DJ_GROUPS=[
+ ['DJ / スクラッチ',[
+ ['osc_dj_baby','Baby Scratch'],['osc_dj_forward','Forward Scratch'],['osc_dj_reverse','Reverse Scratch'],['osc_dj_chirp','Chirp Scratch'],['osc_dj_transform','Transformer Scratch'],['osc_dj_vinyl','Vinyl Crackle']]],
+ ['DJ / 効果音',[
+ ['osc_dj_riser','Noise Riser'],['osc_dj_down','Down Sweep'],['osc_dj_impact','Bass Impact'],['osc_dj_horn','DJ Air Horn'],['osc_dj_laser','Laser Zap'],['osc_dj_tapestop','Tape Stop']]],
+ ['ボイス / 合成',[
+ ['osc_dj_ah','Vocal Ah'],['osc_dj_oh','Vocal Oh'],['osc_dj_robot','Robot Voice'],['osc_dj_whisper','Breathy Voice']]]
+];
+const DJ_NAMES=new Map(DJ_GROUPS.flatMap(x=>x[1]));
+const DJ_GM={osc_dj_baby:120,osc_dj_forward:120,osc_dj_reverse:120,osc_dj_chirp:120,osc_dj_transform:120,osc_dj_vinyl:122,osc_dj_riser:95,osc_dj_down:119,osc_dj_impact:55,osc_dj_horn:61,osc_dj_laser:103,osc_dj_tapestop:103,osc_dj_ah:52,osc_dj_oh:53,osc_dj_robot:54,osc_dj_whisper:121};
+const DJ_CACHE=new WeakMap();
+function djWave(key,rate=22050){
+ let name=key.replace('osc_dj_',''),scratch=['baby','forward','reverse','chirp','transform'].includes(name),voice=['ah','oh','robot','whisper'].includes(name);
+ let duration=scratch?(name==='transform'?.95:.58):name==='vinyl'?1.6:name==='riser'||name==='down'?1.8:name==='impact'?1.1:name==='horn'?.85:name==='tapestop'?1.1:.7;
+ let data=new Float32Array(Math.round(rate*duration)),seed=8391,phase=0,low=0,prev=0,crackle=0;
+ const sin=x=>Math.sin(2*Math.PI*x);
+ for(let i=0;i<data.length;i++){
+  let t=i/rate,u=t/duration;seed=(Math.imul(seed,1664525)+1013904223)>>>0;let white=seed/2147483648-1;
+  low+=.09*(white-low);let high=white-low,x=0;
+  if(scratch){
+   let speed=name==='forward'?1.6-1.1*u:name==='reverse'?-.45-1.2*u:name==='chirp'?1.7*Math.cos(2*Math.PI*u*2):name==='transform'?1.4*Math.cos(2*Math.PI*u):1.55*Math.cos(2*Math.PI*u);
+   phase+=speed*155/rate;let rough=sin(phase)+.48*sin(phase*2.07)+.25*sin(phase*5.2)+.15*sin(phase*9.1);
+   let gate=name==='transform'?(Math.sin(2*Math.PI*t*14)>.05?1:.025):name==='chirp'?(Math.abs(speed)>.48?1:.04):1;
+   x=(rough*.38+high*.35)*Math.min(1,Math.abs(speed)*1.5)*gate;
+  }else if(voice){
+   let hz=(name==='robot'?105:145)*(1+.035*sin(t*5)+.08*(1-u));phase+=hz/rate;
+   let formants=name==='oh'?[430,850,2450]:name==='robot'?[550,1250,2600]:[730,1200,2500];
+   let v=0;for(let h=1;h<=22;h++){let f=h*hz,weight=formants.reduce((a,b,j)=>a+Math.exp(-.5*((f-b)/(j===0?150:260))**2)/(j+1),0);v+=sin(phase*h)*weight/h**.65}
+   x=name==='whisper'?(high*.35+low*.45)*(0.7+.3*sin(t*9)):v*.6+(name==='robot'?.04:.07)*high;
+   if(name==='robot')x*=.65+.35*(Math.sin(2*Math.PI*t*12)>0?1:0);
+  }else if(name==='vinyl'){if(Math.abs(white)>.995)crackle=white;crackle*=.83;x=.14*low+.7*crackle+.035*sin(t*50)}
+  else if(name==='riser'||name==='down'){let p=name==='riser'?u:1-u;let f=180+6500*p*p;let k=1-Math.exp(-2*Math.PI*f/rate);prev+=k*(white-prev);x=(prev*.85+.12*sin(t*70))*Math.pow(p,.65)}
+  else if(name==='impact'){phase+=(42+100*Math.exp(-t*14))/rate;x=.8*sin(phase)*Math.exp(-t*4.5)+.3*high*Math.exp(-t*35)}
+  else if(name==='horn'){phase+=(218+15*Math.exp(-t*12))/rate;x=(sin(phase)+.45*sin(phase*2)+.35*sin(phase*3)+.18*sin(phase*5))*.47*(.8+.2*sin(t*8))}
+  else if(name==='tapestop'){phase+=(370*Math.pow(1-u,2)+20)/rate;x=(sin(phase)+.4*sin(phase*2)+.15*high)*.58*(1-u*.7)}
+  else {phase+=(130+1700*Math.exp(-t*9))/rate;x=(sin(phase)+.28*sin(phase*2))*.62*Math.exp(-t*3)}
+  let env=Math.min(1,t/.012,(duration-t)/.045);data[i]=x*Math.max(0,env);
+ }
+ let peak=0;for(let x of data)peak=Math.max(peak,Math.abs(x));if(peak>0)for(let i=0;i<data.length;i++)data[i]*=.82/peak;
+ return data;
+}
+function djVoice(c,out,key,pitch,when,dur,vel,nodes){
+ let cache=DJ_CACHE.get(c);if(!cache){cache=new Map();DJ_CACHE.set(c,cache)}
+ let b=cache.get(key);if(!b){let d=djWave(key);b=c.createBuffer(1,d.length,22050);b.getChannelData(0).set(d);cache.set(key,b)}
+ let src=c.createBufferSource(),g=c.createGain();src.buffer=b;let speed=Math.pow(2,clamp(pitch-60,-24,24)/12);src.playbackRate.value=speed;
+ // One-shot DJ sounds; note pitch controls playback speed, as on a sampler.
+ let len=b.duration/speed;g.gain.setValueAtTime(Math.max(.0001,.36*vel),when);g.gain.setValueAtTime(Math.max(.0001,.36*vel),when+Math.max(0,len-.025));g.gain.linearRampToValueAtTime(0,when+len);src.connect(g);g.connect(out);src.onended=()=>{try{src.disconnect();g.disconnect()}catch(e){}};src.start(when);src.stop(when+len+.005);if(nodes)nodes.push(src);
+}
+
+function validInstrument(type,key){if(type==='audio')return 'piano';if(type==='drum'){if(isRealDrum(key))return key;if(/^sfkit_/.test(key)&&GM_NAMES.has(key))return key;if(typeof key==='string'&&key.startsWith('osc_')&&KIT_MAP.has(key.slice(4)))return key;return 'sfkit_'+(LEGACY_KIT[key]??0)}if(DJ_NAMES.has(key))return key;if(isRealSample(key)&&!isRealDrum(key))return key;if(/^gm_/.test(key)&&GM_NAMES.has(key))return key;if(typeof key==='string'&&key.startsWith('osc_')&&SOUND_MAP.has(key.slice(4)))return key;if(Object.hasOwn(LEGACY_GM,key))return 'gm_'+LEGACY_GM[key];return SOUND_MAP.has(key)?'osc_'+key:'gm_0'}
+function soundName(t){return DJ_NAMES.get(t.instrument)||REAL_SAMPLE_INFO.get(t.instrument)?.[1]||GM_NAMES.get(t.instrument)||(t.type==='drum'?KIT_MAP:SOUND_MAP).get(String(t.instrument).replace(/^osc_/,''))?.[1]||'Acoustic Grand Piano'}
 function soundTypeLabel(key){return isRealSample(key)?'実機録音':String(key).startsWith('osc_')?'合成音源':'標準SF2'}
 function soundOptionLabel(key,name){let clean=String(name).replace('Fender 実機録音 · ','Fender ');return '【'+soundTypeLabel(key)+'】'+clean}
-function soundSelect(t,after=null){let e=node('select','soundSelect');e.setAttribute('aria-label','音源選択');let groups=t.type==='drum'?[['実機録音ドラム / AVL',REAL_DRUMS],...SF_DRUM_GROUPS,['合成ドラム',DRUM_KITS.map(r=>['osc_'+r[0],r[1]])]]:[['実機録音ギター / FreePats',REAL_GUITARS],...ADDITIONAL_SAMPLE_GROUPS,...GM_GROUPS,...SOUND_BANK.map(([g,rows])=>['合成 / '+g,rows.map(r=>['osc_'+r[0],r[1]])])];for(const [name,rows] of groups){let g=node('optgroup');g.label=name;for(const row of rows){let o=node('option','',soundOptionLabel(row[0],row[1]));o.value=row[0];g.append(o)}e.append(g)}e.value=validInstrument(t.type,t.instrument);e.onchange=()=>{let wasDefault=t.name===soundName(t)||t.name==='Piano'||t.name==='Drums';t.instrument=e.value;if(wasDefault)t.name=soundName(t);refreshPlayback();if(after)after();else draw();preview(t,t.type==='drum'?36:60)};return e}
+function soundSelect(t,after=null){let e=node('select','soundSelect');e.setAttribute('aria-label','音源選択');let groups=t.type==='drum'?[['実機録音ドラム / AVL',REAL_DRUMS],...SF_DRUM_GROUPS,['合成ドラム',DRUM_KITS.map(r=>['osc_'+r[0],r[1]])]]:[['実機録音ギター / FreePats',REAL_GUITARS],...ADDITIONAL_SAMPLE_GROUPS,...DJ_GROUPS,['ボイス / 標準SF2',[['gm_52','Choir Aahs'],['gm_53','Voice Oohs'],['gm_54','Synth Voice'],['gm_85','Voice Lead'],['gm_91','Choir Pad']]],...GM_GROUPS,...SOUND_BANK.map(([g,rows])=>['合成 / '+g,rows.map(r=>['osc_'+r[0],r[1]])])];for(const [name,rows] of groups){let g=node('optgroup');g.label=name;for(const row of rows){let o=node('option','',soundOptionLabel(row[0],row[1]));o.value=row[0];g.append(o)}e.append(g)}e.value=validInstrument(t.type,t.instrument);e.onchange=()=>{let wasDefault=t.name===soundName(t)||t.name==='Piano'||t.name==='Drums';t.instrument=e.value;if(wasDefault)t.name=soundName(t);refreshPlayback();if(after)after();else draw();preview(t,t.type==='drum'?36:60)};return e}
 class DonixSF2{
  constructor(ab){
   if(ab.byteLength<100||ab.byteLength>160*1024*1024)throw Error('SF2サイズが範囲外です（最大160MB）');
@@ -229,7 +279,7 @@ function synthTone(c,out,instrument,pitch,when,dur,vel,nodes){
  else if(kind==='wave')osc(shape[0],freq,.85);
  else {osc('sine',freq,.82,0,shape);if(kind==='keys')osc('sine',freq*2.003,.09);if(kind==='pluck'){let o=osc('sine',freq*1.003,.12);}}
 }
-function tone(c,out,instrument,pitch,when,dur,vel=.8,nodes=null){if(isRealSample(instrument)){playRealGuitar(c,out,instrument,pitch,when,dur,vel,nodes);return}if(isSF(instrument)){if(!sfVoice(c,out,instrument,pitch,when,dur,vel,nodes))throw Error('サンプリング音源が見つかりません: '+instrument);return}synthTone(c,out,String(instrument).replace(/^osc_/,''),pitch,when,dur,vel,nodes)}
+function tone(c,out,instrument,pitch,when,dur,vel=.8,nodes=null){if(DJ_NAMES.has(instrument)){djVoice(c,out,instrument,pitch,when,dur,vel,nodes);return}if(isRealSample(instrument)){playRealGuitar(c,out,instrument,pitch,when,dur,vel,nodes);return}if(isSF(instrument)){if(!sfVoice(c,out,instrument,pitch,when,dur,vel,nodes))throw Error('サンプリング音源が見つかりません: '+instrument);return}synthTone(c,out,String(instrument).replace(/^osc_/,''),pitch,when,dur,vel,nodes)}
 
 const noiseCache=new WeakMap();function noise(c){if(!noiseCache.has(c)){let b=c.createBuffer(1,Math.floor(c.sampleRate*.4),c.sampleRate),d=b.getChannelData(0);let seed=17;for(let i=0;i<d.length;i++){seed=(seed*1664525+1013904223)>>>0;d[i]=seed/2147483648-1}noiseCache.set(c,b)}return noiseCache.get(c)}
 
@@ -535,7 +585,7 @@ function parseMidi(ab){
 function midiVar(n){n=Math.floor(n);if(n<0||n>0xfffffff)throw Error('MIDI時間範囲外');let arr=[n&127];while((n=Math.floor(n/128)))arr.unshift((n&127)|128);return arr}
 function midiChunk(tag,bytes){let n=bytes.length;return Uint8Array.from([...tag].map(x=>x.charCodeAt(0)).concat([n>>>24,(n>>>16)&255,(n>>>8)&255,n&255]))}
 function midiTrack(events,endTick){events.sort((a,b)=>a.tick-b.tick||a.order-b.order);let bytes=[],prev=0;for(let e of events){bytes.push(...midiVar(e.tick-prev),...e.data);prev=e.tick}bytes.push(...midiVar(Math.max(prev,endTick)-prev),255,47,0);let data=Uint8Array.from(bytes);return [midiChunk('MTrk',data),data]}
-function midiProgram(t){if(/^gm_\d+$/.test(t.instrument))return clamp(+t.instrument.slice(3),0,127);if(isRealSample(t.instrument))return sampleGM(t.instrument);return LEGACY_GM[String(t.instrument).replace(/^osc_/,'')]??0}
+function midiProgram(t){if(DJ_NAMES.has(t.instrument))return DJ_GM[t.instrument];if(/^gm_\d+$/.test(t.instrument))return clamp(+t.instrument.slice(3),0,127);if(isRealSample(t.instrument))return sampleGM(t.instrument);return LEGACY_GM[String(t.instrument).replace(/^osc_/,'')]??0}
 function makeMidi(tracks,bpm,bars){const endTick=bars*4*MIDI_PPQ,mel=tracks.filter(t=>t.type==='midi'&&dmNotes(t).some(n=>n.beat<bars*4)),dr=tracks.filter(t=>t.type==='drum'&&dmNotes(t).some(n=>n.beat<bars*4));if(mel.length>15)throw Error('MIDI出力は独立した楽器チャンネル15本までです。対象トラックをミュートして減らしてください。');if(!mel.length&&!dr.length)throw Error('MIDI音符がありません');let us=Math.round(60000000/bpm),parts=[],chunks=[midiTrack([{tick:0,order:0,data:[255,81,3,(us>>>16)&255,(us>>>8)&255,us&255]},{tick:0,order:1,data:[255,88,4,4,2,24,8]}],endTick)];
  let chs=Array.from({length:16},(_,i)=>i).filter(i=>i!==9);
  const write=(t,ch)=>{let name=new TextEncoder().encode(t.name.slice(0,100)),events=[{tick:0,order:-4,data:[255,3,...midiVar(name.length),...name]},{tick:0,order:-3,data:[192|ch,ch===9?0:midiProgram(t)]},{tick:0,order:-2,data:[176|ch,7,clamp(Math.round(t.volume*127),0,127)]},{tick:0,order:-1,data:[176|ch,10,clamp(Math.round(64+t.pan*63),0,127)]}];for(const n of notesForMidiExport(t,bars)){if(n.beat>=bars*4)continue;let start=clamp(Math.round(n.beat*MIDI_PPQ),0,endTick-1),end=clamp(Math.round((n.beat+n.length)*MIDI_PPQ),start+1,endTick),pitch=clamp(Math.round(n.pitch),0,127),vel=clamp(Math.round(n.velocity*127),1,127);events.push({tick:start,order:1,data:[144|ch,pitch,vel]},{tick:end,order:0,data:[128|ch,pitch,0]})}return midiTrack(events,endTick)};
