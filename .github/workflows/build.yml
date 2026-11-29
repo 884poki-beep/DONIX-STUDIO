@@ -70,10 +70,41 @@ jobs:
           fi
           echo "KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
           echo 'Existing signing key verified.'
+      - name: Bundle GeneralUser GS SoundFont and license
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream=https://github.com/mrbumpy409/GeneralUser-GS.git
+          revision=$(git ls-remote "$upstream" HEAD | cut -f1)
+          test -n "$revision"
+          base="https://raw.githubusercontent.com/mrbumpy409/GeneralUser-GS/$revision"
+          assets=app/src/main/assets
+          curl --fail --location --retry 3 "$base/GeneralUser-GS.sf2" -o "$assets/GeneralUser-GS.sf2"
+          curl --fail --location --retry 3 "$base/documentation/LICENSE.txt" -o "$assets/GeneralUser-GS-LICENSE.txt"
+          test -s "$assets/GeneralUser-GS-LICENSE.txt"
+          echo "GeneralUser GS upstream revision: $revision"
+          sha256sum "$assets/GeneralUser-GS.sf2"
       - name: Check embedded JavaScript
         run: |
           python3 -c "import re,pathlib; p=pathlib.Path('app/src/main/assets/index.html').read_text(); pathlib.Path('/tmp/donix-studio-check.js').write_text(re.search(r'<script>([\s\S]*?)</script>',p).group(1))"
           node --check /tmp/donix-studio-check.js
+      - name: Validate bundled SF2 instruments
+        run: |
+          node <<'NODE'
+          const fs=require('fs');
+          const s=fs.readFileSync('app/src/main/assets/index.html','utf8');
+          const engine=s.slice(s.indexOf('const GM_GROUPS='),s.indexOf('function soundPicker('));
+          const buffer=fs.readFileSync('app/src/main/assets/GeneralUser-GS.sf2');
+          const sf=new Function('ab',engine+';return new DonixSF2(ab);')(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength));
+          for(let i=0;i<128;i++){if(!sf.preset(0,i)?.zones.length)throw Error('Missing GM instrument '+i)}
+          for(let i of [0,8,16,24,25,32,40,48]){if(!sf.preset(128,i)?.zones.length)throw Error('Missing drum kit '+i)}
+          const param=()=>({value:0,setValueAtTime(v,t){if(!Number.isFinite(v)||!Number.isFinite(t))throw Error('invalid parameter')},exponentialRampToValueAtTime(v,t){if(!(v>0)||!Number.isFinite(t))throw Error('invalid envelope')}});
+          const mk=()=>({playbackRate:param(),frequency:param(),gain:param(),Q:param(),pan:param(),connect(){},start(){},stop(){}});
+          const c={sampleRate:44100,createBufferSource:mk,createGain:mk,createBiquadFilter:mk,createStereoPanner:mk,createBuffer(ch,n,rate){let d=new Float32Array(n);return {length:n,sampleRate:rate,getChannelData(){return d}}}};
+          for(let i=0;i<128;i++){let z=sf.preset(0,i).zones[0];if(!sf.voice(c,mk(),0,i,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Voice test failed '+i)}
+          for(let kit of [0,8,16,24,25,32,40,48]){let z=sf.preset(128,kit).zones[0];if(!sf.voice(c,mk(),128,kit,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Drum test failed '+kit)}
+          console.log('128 GM instruments and eight drum kits passed SF2 parsing and voice scheduling checks');
+          NODE
       - name: Build signed APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
@@ -91,5 +122,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.3.0 >/dev/null 2>&1 || gh release create v0.3.0 --title 'DONIX STUDIO 0.3.0' --notes '64 synthesized instrument presets, 6 drum kits and categorized sound selection. Android device testing required.' --prerelease
-          gh release upload v0.3.0 DONIX-STUDIO.apk --clobber
+          gh release view v0.4.0 >/dev/null 2>&1 || gh release create v0.4.0 --title 'DONIX STUDIO 0.4.0' --notes 'GeneralUser GS sampled sound bank, 128 GM programs, eight sampled drum kits, and external SF2 import. Device audio testing required.' --prerelease
+          gh release upload v0.4.0 DONIX-STUDIO.apk --clobber
