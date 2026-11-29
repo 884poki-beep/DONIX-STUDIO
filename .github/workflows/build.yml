@@ -84,6 +84,24 @@ jobs:
           test -s "$assets/GeneralUser-GS-LICENSE.txt"
           echo "GeneralUser GS upstream revision: $revision"
           sha256sum "$assets/GeneralUser-GS.sf2"
+      - name: Bundle FreePats Fender guitar samples (CC0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets=app/src/main/assets
+          work=$(mktemp -d)
+          command -v 7z >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y p7zip-full; }
+          curl --fail --location --retry 3 "https://github.com/freepats/electric-guitar-FSBS-clean/releases/download/2026-08-07/EGuitarFSBS-clean-bridge-small-SF2-20260807.7z" -o "$work/clean.7z"
+          curl --fail --location --retry 3 "https://github.com/freepats/electric-guitar-FSBS-jazz/releases/download/2026-08-07/EGuitarFSBS-jazz-bridge-small-SF2-20260807.7z" -o "$work/jazz.7z"
+          7z x -y "$work/clean.7z" -o"$work/clean" >/dev/null
+          7z x -y "$work/jazz.7z" -o"$work/jazz" >/dev/null
+          clean=$(find "$work/clean" -type f -iname '*.sf2' -print -quit)
+          jazz=$(find "$work/jazz" -type f -iname '*.sf2' -print -quit)
+          test -n "$clean" && test -n "$jazz"
+          install -m 644 "$clean" "$assets/Fender-Clean.sf2"
+          install -m 644 "$jazz" "$assets/Fender-Jazz.sf2"
+          printf '%s\n' 'FreePats FSBS Electric Guitar Clean #1 and Clean #2 (Jazz), version 2026-08-07.' 'CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/' 'Source: https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html' > "$assets/FreePats-LICENSE.txt"
+          ls -lh "$assets"/Fender-*.sf2
       - name: Check embedded JavaScript
         run: |
           python3 -c "import re,pathlib; p=pathlib.Path('app/src/main/assets/index.html').read_text(); pathlib.Path('/tmp/donix-studio-check.js').write_text(re.search(r'<script>([\s\S]*?)</script>',p).group(1))"
@@ -103,7 +121,16 @@ jobs:
           const c={sampleRate:44100,createBufferSource:mk,createGain:mk,createBiquadFilter:mk,createStereoPanner:mk,createBuffer(ch,n,rate){let d=new Float32Array(n);return {length:n,sampleRate:rate,getChannelData(){return d}}}};
           for(let i=0;i<128;i++){let z=sf.preset(0,i).zones[0];if(!sf.voice(c,mk(),0,i,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Voice test failed '+i)}
           for(let kit of [0,8,16,24,25,32,40,48]){let z=sf.preset(128,kit).zones[0];if(!sf.voice(c,mk(),128,kit,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Drum test failed '+kit)}
-          console.log('128 GM instruments and eight drum kits passed SF2 parsing and voice scheduling checks');
+          for(const name of ['Fender-Clean.sf2','Fender-Jazz.sf2']){
+            const raw=fs.readFileSync('app/src/main/assets/'+name);
+            const guitar=new Function('ab',engine+';return new DonixSF2(ab);')(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+            const entry=[...guitar.presets.entries()].find(([k])=>k.startsWith('0:'))||[...guitar.presets.entries()].find(([k])=>!k.startsWith('128:'));
+            if(!entry)throw Error('Missing guitar preset: '+name);
+            const [bank,program]=entry[0].split(':').map(Number),z=entry[1].zones[0];
+            if(!guitar.voice(c,mk(),bank,program,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Guitar test failed '+name);
+            console.log(name+' sample scheduling passed');
+          }
+          console.log('128 GM instruments, eight drum kits and two Fender banks passed SF2 parsing and voice scheduling checks');
           NODE
       - name: Build signed APK
         env:
@@ -122,5 +149,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.5.1 >/dev/null 2>&1 || gh release create v0.5.1 --title 'DONIX STUDIO 0.5.1' --notes 'Hold BAR or a track measure to open MIDI editor, even on an empty measure. Device testing required.' --prerelease
-          gh release upload v0.5.1 DONIX-STUDIO.apk --clobber
+          gh release view v0.6.0 >/dev/null 2>&1 || gh release create v0.6.0 --title 'DONIX STUDIO 0.6.0' --notes 'Two sampled Fender electric guitar banks and A-K drum machine with reusable one-, two- and four-bar patterns. Device testing required.' --prerelease
+          gh release upload v0.6.0 DONIX-STUDIO.apk --clobber
