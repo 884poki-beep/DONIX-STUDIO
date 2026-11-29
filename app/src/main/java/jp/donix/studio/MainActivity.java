@@ -89,5 +89,11 @@ public class MainActivity extends Activity {
         synchronized void complete(Uri uri){if(!pending)return;if(uri==null){clear();result(false,"保存を中止しました。");return;}final File source=temp;new Thread(()->{boolean ok=false;try(InputStream in=new FileInputStream(source);OutputStream dest=getContentResolver().openOutputStream(uri,"w")){if(dest==null)throw new IOException("No output");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)dest.write(buf,0,n);ok=true;}catch(Exception ignored){}finally{clear();result(ok,ok?"保存しました。":"保存に失敗しました。");}}).start();}
         private synchronized void clear(){try{if(out!=null)out.close();}catch(Exception ignored){}out=null;if(temp!=null)temp.delete();temp=null;pending=false;}
     }
+    @Override public void onBackPressed(){
+        if(web==null){super.onBackPressed();return;}
+        web.evaluateJavascript("typeof window.donixBack==='function' && window.donixBack()",handled->{
+            if(!"true".equals(handled)&&!isFinishing())super.onBackPressed();
+        });
+    }
     @Override protected void onDestroy(){if(mic!=null){mic.deny();mic=null;}if(picker!=null){picker.onReceiveValue(null);picker=null;}if(web!=null){web.removeJavascriptInterface("DonixNative");web.destroy();web=null;}super.onDestroy();}
 }
