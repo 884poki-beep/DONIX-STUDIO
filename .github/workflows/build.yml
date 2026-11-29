@@ -102,6 +102,44 @@ jobs:
           install -m 644 "$jazz" "$assets/Fender-Jazz.sf2"
           printf '%s\n' 'FreePats FSBS Electric Guitar Clean #1 and Clean #2 (Jazz), version 2026-08-07.' 'CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/' 'Source: https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html' > "$assets/FreePats-LICENSE.txt"
           ls -lh "$assets"/Fender-*.sf2
+      - name: Bundle real recorded piano, bass, drums and strings
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets=app/src/main/assets
+          work=$(mktemp -d)
+          bundle() {
+            local url="$1" target="$2" type="$3" dir="$work/$2"
+            mkdir -p "$dir"
+            curl --fail --location --retry 3 "$url" -o "$dir/archive"
+            case "$type" in
+              7z) 7z x -y "$dir/archive" -o"$dir/extract" >/dev/null ;;
+              tar7z) mkdir "$dir/extract"; 7z x -so "$dir/archive" | tar -xf - -C "$dir/extract" ;;
+              tarbz) mkdir "$dir/extract"; tar -xjf "$dir/archive" -C "$dir/extract" ;;
+            esac
+            local file
+            file=$(find "$dir/extract" -type f -iname '*.sf2' -print -quit)
+            test -n "$file"
+            install -m 644 "$file" "$assets/$target"
+          }
+          bundle 'https://github.com/freepats/electric-bass-YR/releases/download/2019-09-30/FingerBassYR-SF2-20190930.7z' Real-BassFinger.sf2 7z
+          bundle 'https://github.com/freepats/electric-bass-YR/releases/download/2019-09-30/PickedBassYR-SF2-20190930.7z' Real-BassPick.sf2 7z
+          bundle 'https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-SF2-20220221.7z' Real-Kawai.sf2 7z
+          bundle 'https://freepats.zenvoid.org/Piano/YDP-GrandPiano/YDP-GrandPiano-SF2-20160804.tar.bz2' Real-YamahaGrand.sf2 tarbz
+          base='https://download.linuxaudio.org/musical-instrument-libraries/sf2/AVL-Drumkits-1.1-SF2-splitted'
+          bundle "$base/Black_Pearl_4A-1.1.tar.7z" Real-BlackPearl.sf2 tar7z
+          bundle "$base/Red_Zeppelin_4-1.1.tar.7z" Real-RedZeppelin.sf2 tar7z
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y ffmpeg; }
+          python3 tools/build_recorded_strings.py "$assets"
+          cat > "$assets/Real-Sample-LICENSE.txt" <<'NOTICE'
+          FreePats Upright Piano KW (Kawai): Gonzalo and Roberto, CC0 1.0. https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+          YDP Grand Piano: Zenph Studios Yamaha Disklavier Pro Piano Multisamples, recorded by Dr. Mikhail Krishtal and team for OLPC; SoundFont by Roberto for FreePats. CC BY 3.0. https://creativecommons.org/licenses/by/3.0/ — https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+          Bass Guitar YR (Yamaha RBX): Andrea Biasior / FreePats. CC0 1.0. https://freepats.zenvoid.org/ElectricGuitar/clean-electric-bass.html
+          AVL Drumkits 1.1 Black Pearl and Red Zeppelin: Glen MacArthur. CC BY-SA 3.0 with the author's exception for non-sample-library works. https://creativecommons.org/licenses/by-sa/3.0/ — https://bandshed.net/pdf/AVL-Drumkits%20CC-BY-SA%20License.pdf — original SoundFonts unmodified from https://download.linuxaudio.org/musical-instrument-libraries/sf2/AVL-Drumkits-1.1-SF2-splitted/
+          VSCO 2 Community Edition: Versilian Studios LLC; original recordings Sam Gossner, Simon Dalzell and contributors; CC0 1.0. https://github.com/sgossner/VSCO-2-CE — converted to compact mono 32 kHz SF2 with pitch zones and crossfaded loops for DONIX STUDIO.
+          CC0: https://creativecommons.org/publicdomain/zero/1.0/
+          NOTICE
+          ls -lh "$assets"/Real-*.sf2
       - name: Check embedded JavaScript
         run: |
           python3 -c "import re,pathlib; p=pathlib.Path('app/src/main/assets/index.html').read_text(); pathlib.Path('/tmp/donix-studio-check.js').write_text(re.search(r'<script>([\s\S]*?)</script>',p).group(1))"
@@ -130,7 +168,16 @@ jobs:
             if(!guitar.voice(c,mk(),bank,program,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Guitar test failed '+name);
             console.log(name+' sample scheduling passed');
           }
-          console.log('128 GM instruments, eight drum kits and two Fender banks passed SF2 parsing and voice scheduling checks');
+          const added=[['real_piano_kw','Real-Kawai.sf2'],['real_piano_ydp','Real-YamahaGrand.sf2'],['real_bass_finger','Real-BassFinger.sf2'],['real_bass_pick','Real-BassPick.sf2'],['real_violin','Real-Violin.sf2'],['real_strings','Real-Strings.sf2'],['real_viola','Real-Viola.sf2'],['real_cello','Real-Cello.sf2'],['real_drum_pearl','Real-BlackPearl.sf2'],['real_drum_zeppelin','Real-RedZeppelin.sf2']];
+          for(const [key,name] of added){
+            const raw=fs.readFileSync('app/src/main/assets/'+name);
+            const [bank,entry]=new Function('ab','key',engine+';const sf=new DonixSF2(ab);return [sf,selectRealPreset(sf,key)];')(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength),key);
+            if(!entry)throw Error('Missing recorded preset: '+name);
+            const [b,p]=entry[0].split(':').map(Number),z=entry[1].zones[0];
+            if(!bank.voice(c,mk(),b,p,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Sample scheduling failed '+name);
+            console.log(name+' passed');
+          }
+          console.log('128 GM instruments, eight drum kits, two Fender banks and ten additional recorded banks passed SF2 checks');
           NODE
       - name: Build signed APK
         env:
@@ -149,5 +196,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.9.2 >/dev/null 2>&1 || gh release create v0.9.2 --title 'DONIX STUDIO 0.9.2' --notes 'Piano roll semitone and octave transpose with note, measure and track scopes. Device testing required.' --prerelease
-          gh release upload v0.9.2 DONIX-STUDIO.apk --clobber
+          gh release view v0.9.3 >/dev/null 2>&1 || gh release create v0.9.3 --title 'DONIX STUDIO 0.9.3' --notes 'Measure and track mute, ten additional recorded instrument banks. Device testing required.' --prerelease
+          gh release upload v0.9.3 DONIX-STUDIO.apk --clobber
