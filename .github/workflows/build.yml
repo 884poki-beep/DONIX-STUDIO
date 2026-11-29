@@ -102,6 +102,23 @@ jobs:
           install -m 644 "$jazz" "$assets/Fender-Jazz.sf2"
           printf '%s\n' 'FreePats FSBS Electric Guitar Clean #1 and Clean #2 (Jazz), version 2026-08-07.' 'CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/' 'Source: https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html' > "$assets/FreePats-LICENSE.txt"
           ls -lh "$assets"/Fender-*.sf2
+      - name: Restore classical guitar cache
+        id: nylon_guitar
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/Guitar-Nylon.sf2
+          key: donix-nylon-cc0-20190618-v1
+      - name: Bundle FreePats Spanish classical guitar (CC0)
+        if: steps.nylon_guitar.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          curl --fail --location --retry 3 'https://freepats.zenvoid.org/Guitar/SpanishClassicalGuitar/SpanishClassicalGuitar-SF2-20190618.7z' -o "$work/nylon.7z"
+          7z x -y "$work/nylon.7z" -o"$work/extract" >/dev/null
+          file=$(find "$work/extract" -type f -iname '*.sf2' -print -quit)
+          test -n "$file"
+          install -m 644 "$file" app/src/main/assets/Guitar-Nylon.sf2
       - name: Restore recorded instrument cache
         id: recorded_samples
         uses: actions/cache@v4
@@ -177,7 +194,7 @@ jobs:
             if(!guitar.voice(c,mk(),bank,program,z.key[0],0,.4,Math.max(1,z.vel[0])/127,[]))throw Error('Guitar test failed '+name);
             console.log(name+' sample scheduling passed');
           }
-          const added=[['real_piano_kw','Real-Kawai.sf2'],['real_piano_ydp','Real-YamahaGrand.sf2'],['real_bass_finger','Real-BassFinger.sf2'],['real_bass_pick','Real-BassPick.sf2'],['real_violin','Real-Violin.sf2'],['real_strings','Real-Strings.sf2'],['real_viola','Real-Viola.sf2'],['real_cello','Real-Cello.sf2'],['real_drum_pearl','Real-BlackPearl.sf2'],['real_drum_zeppelin','Real-RedZeppelin.sf2']];
+          const added=[['real_nylon','Guitar-Nylon.sf2'],['real_piano_kw','Real-Kawai.sf2'],['real_piano_ydp','Real-YamahaGrand.sf2'],['real_bass_finger','Real-BassFinger.sf2'],['real_bass_pick','Real-BassPick.sf2'],['real_violin','Real-Violin.sf2'],['real_strings','Real-Strings.sf2'],['real_viola','Real-Viola.sf2'],['real_cello','Real-Cello.sf2'],['real_drum_pearl','Real-BlackPearl.sf2'],['real_drum_zeppelin','Real-RedZeppelin.sf2']];
           for(const [key,name] of added){
             const raw=fs.readFileSync('app/src/main/assets/'+name);
             const [bank,entry]=new Function('ab','key',engine+';const sf=new DonixSF2(ab);return [sf,selectRealPreset(sf,key)];')(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength),key);
@@ -205,5 +222,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.2.6 >/dev/null 2>&1 || gh release create v1.2.6 --title 'DONIX STUDIO 1.2.6' --notes 'Tap timeline to seek during playback; whole-track duplication in clip long-press menu. Android device testing required.' --prerelease
-          gh release upload v1.2.6 DONIX-STUDIO.apk --clobber
+          gh release view v1.3.0 >/dev/null 2>&1 || gh release create v1.3.0 --title 'DONIX STUDIO 1.3.0' --notes 'Guitar fretboard and chord voicings, strum patterns, approximate articulations and pickup EQ, performance tools, CC0 classical guitar, optional SF2 packs, track WAV export and opt-in autosave. Android device testing required.' --prerelease
+          gh release upload v1.3.0 DONIX-STUDIO.apk --clobber
