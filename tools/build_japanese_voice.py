@@ -67,18 +67,39 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         root=pathlib.Path(work)
         for kana in dict.fromkeys(list(BASIC)+COMBOS):
-            # Katakana avoids particles being read as a different vowel.
-            text="".join(chr(ord(c)+96) for c in kana)
-            (root/"in.txt").write_text(text,encoding="utf-8")
+            # Small kana and obsolete standalone spellings are not reliably
+            # pronounceable in the dictionary. Use their modern spoken forms.
+            aliases = {"ぁ":"あ","ぃ":"い","ぅ":"う","ぇ":"え","ぉ":"お","ゃ":"や","ゅ":"ゆ","ょ":"よ","ゎ":"わ","ゐ":"い","ゑ":"え","を":"お"}
+            spoken = aliases.get(kana,kana)
+            if spoken != kana and spoken in entries:
+                entries[kana]=entries[spoken]
+                continue
+            text="".join(chr(ord(c)+96) for c in spoken)
+            (root/"in.txt").write_text(text+"\n",encoding="utf-8")
             variants=[]
             for shift in (0,9,17):
                 output=root/"out.wav"
                 output.unlink(missing_ok=True)
-                subprocess.run(["open_jtalk","-x",dictionary,"-m",voice,"-s",str(RATE),"-r","0.85","-fm",str(shift),"-ow",str(output),str(root/"in.txt")],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                if not output.exists():continue
-                v=sample(output)
+                result=subprocess.run(["open_jtalk","-x",dictionary,"-m",voice,"-s",str(RATE),"-p",str(RATE//200),"-r","0.85","-fm",str(shift),"-ow",str(output),str(root/"in.txt")],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8",errors="replace",timeout=30)
+                if result.returncode or not output.exists():
+                    print(f"Voice generation failed: {kana!r} ({text!r}), shift={shift}, exit={result.returncode}: {result.stderr.strip()}",flush=True)
+                    # Dictionary/voice initialization errors are not syllable
+                    # errors; do not hide a broken installation.
+                    if "cannot be loaded" in result.stderr.lower() or "invalid option" in result.stderr.lower():
+                        raise RuntimeError(result.stderr.strip())
+                    continue
+                try:
+                    v=sample(output)
+                except (ValueError,wave.Error,EOFError) as exc:
+                    print(f"Invalid voice sample {kana!r}, shift={shift}: {exc}",flush=True)
+                    continue
                 if v:variants.append(v)
-            if variants:entries[kana]=variants
+            if variants:
+                entries[kana]=variants
+            elif kana in "あいうえお":
+                raise RuntimeError(f"Required vowel {kana!r} could not be generated; see Open JTalk diagnostics above.")
+            else:
+                print(f"No stable sample for {kana!r}; use the app's existing synthetic pronunciation fallback.",flush=True)
     # Ensure the major vowels and common consonants are covered; do not silently ship an empty bank.
     required="あいうえお"
     missing=[x for x in required if x not in entries]
