@@ -46,6 +46,14 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !r.getUrl().toString().equals(HOME);}
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
                 if(HOME.equals(r.getUrl().toString())){try{return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));}catch(IOException ignored){}}
+                if("https://studio.donix.invalid/GeneralUser-GS.sf2".equals(r.getUrl().toString())){
+                    try{return new WebResourceResponse("application/octet-stream",null,getAssets().open("GeneralUser-GS.sf2"));}
+                    catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+                }
+                if("https://studio.donix.invalid/GeneralUser-GS-LICENSE.txt".equals(r.getUrl().toString())){
+                    try{return new WebResourceResponse("text/plain","UTF-8",getAssets().open("GeneralUser-GS-LICENSE.txt"));}
+                    catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+                }
                 if("https".equals(r.getUrl().getScheme())||"http".equals(r.getUrl().getScheme()))return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
                 return null;
             }
