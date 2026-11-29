@@ -122,5 +122,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.4.0 >/dev/null 2>&1 || gh release create v0.4.0 --title 'DONIX STUDIO 0.4.0' --notes 'GeneralUser GS sampled sound bank, 128 GM programs, eight sampled drum kits, and external SF2 import. Device audio testing required.' --prerelease
-          gh release upload v0.4.0 DONIX-STUDIO.apk --clobber
+          gh release view v0.5.0 >/dev/null 2>&1 || gh release create v0.5.0 --title 'DONIX STUDIO 0.5.0' --notes 'Interactive seven-pedal effects board, nine guitar presets and per-track processing. Existing SoundFont engine retained. Device audio testing required.' --prerelease
+          gh release upload v0.5.0 DONIX-STUDIO.apk --clobber
