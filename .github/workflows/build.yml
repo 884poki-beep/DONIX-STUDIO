@@ -149,5 +149,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.8.0 >/dev/null 2>&1 || gh release create v0.8.0 --title 'DONIX STUDIO 0.8.0' --notes '512 bars, 32 tracks, timeline and MIDI measure navigation, lookahead audio scheduling and streamed long WAV exports. Device testing required.' --prerelease
-          gh release upload v0.8.0 DONIX-STUDIO.apk --clobber
+          gh release view v0.9.0 >/dev/null 2>&1 || gh release create v0.9.0 --title 'DONIX STUDIO 0.9.0' --notes 'Per-track three-band EQ, volume automation, master EQ/compression/peak meter and Standard MIDI import/export. Device testing required.' --prerelease
+          gh release upload v0.9.0 DONIX-STUDIO.apk --clobber
