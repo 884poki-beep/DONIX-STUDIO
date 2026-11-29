@@ -131,8 +131,18 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body.editorExpanded>#editor{grid-column:1/-1;margin:0 4px}
  body.editorExpanded>.clipTools{display:none}
 }
+
+.track{min-height:142px}
+.track .clip{top:4px;bottom:4px;height:auto}
+.trackQuickFXMenu{display:grid;gap:10px}
+.trackQuickFXRow{display:grid;gap:6px;padding:8px;border:1px solid #465464;border-radius:8px;background:#19222b}
+.trackQuickFXRow input{width:100%;min-width:0;touch-action:pan-y}
+@media (orientation:landscape) and (max-height:600px) and (min-width:500px){
+ body:not(.landscapeDetail) .track{min-height:72px}
+ body:not(.landscapeDetail) .track .lane{min-height:72px}
+}
 </style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.3.6</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.3.7</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -617,10 +627,30 @@ function showArrangementMenu(t,bar,clipId=null){
  const paste=btn('貼り付け',()=>{if(t.type!=='audio'&&measureOccupied(t,bar)&&!confirm((bar+1)+'小節の既存データを置き換えますか？'))return;stop(false);if(!pasteMeasure(t,bar,c)){status('貼り付け失敗：空きパターンまたは音符上限を確認してください。');return}closeArrangementMenu();draw();status((bar+1)+'小節に貼り付けました。')},'primary');paste.disabled=!canPasteMeasure(t,c);let rp=btn('複数小節を貼り付け',()=>{closeArrangementMenu();showRangeCopy(t,bar,true)});rp.disabled=!rangeClipboard||rangeClipboard.kind!==(t.machine?'machine':t.type);panel.append(btn('複数小節をコピー',()=>{closeArrangementMenu();showRangeCopy(t,bar)}),btn('複数小節を切り取り',()=>{closeArrangementMenu();showRangeCopy(t,bar,false,true)}),rp);panel.append(paste,btn(isBarMuted(t,bar)?'UNMUTE / この小節を再生':'MUTE / この小節を消音',()=>{let muted=toggleBarMute(t,bar);closeArrangementMenu();refreshPlayback();draw();status((bar+1)+'小節 '+(muted?'MUTE':'UNMUTE'))},isBarMuted(t,bar)?'active':''),btn(t.mute?'UNMUTE / トラック全体':'MUTE / トラック全体',()=>{t.mute=!t.mute;closeArrangementMenu();refreshPlayback();draw();status(t.name+(t.mute?' MUTE':' UNMUTE'))},t.mute?'active':''));
  if(t.type!=='audio')panel.append(btn(t.machine?'ドラムマシンを開く':'MIDI編集を開く',()=>{closeArrangementMenu();openArrangementMIDI(t,bar)}));
  else if(clipId)panel.append(btn('オーディオ編集',()=>{closeArrangementMenu();choose(t,clipId);showEditor('edit')}));
- let duplicate=btn('トラック全体を複製',()=>duplicateWholeTrack(t));duplicate.disabled=project.tracks.length>=MAX_TRACKS;panel.append(duplicate,btn('閉じる',closeArrangementMenu));overlay.append(panel);document.body.append(overlay);
+ let duplicate=btn('トラック全体を複製',()=>duplicateWholeTrack(t));duplicate.disabled=project.tracks.length>=MAX_TRACKS;panel.append(duplicate,btn('REV・DLY 調整',()=>showTrackQuickFX(t)),btn('閉じる',closeArrangementMenu));overlay.append(panel);document.body.append(overlay);
 }
 function duplicateWholeTrack(t){if(!libCanNavigate()||!project.tracks.includes(t))return;if(project.tracks.length>=MAX_TRACKS){status('トラック追加上限、または録音・書き出し中です。');return}if(t.clips.some(c=>!buffers.has(c.id))){alert('音声データが読み込まれていないため複製できません。');return}stop(false);let cp={...t,id:id(),name:(t.name.slice(0,95)+' コピー'),notes:t.notes.map(n=>({...n})),clips:t.clips.map(c=>{let x={...c,id:id()};if(buffers.has(c.id))buffers.set(x.id,buffers.get(c.id));return x}),machine:t.machine?dmClean(t.machine):null,eq:cleanEQ(t.eq),automation:cleanAutomation(t.automation),mutedBars:cleanMutedBars(t.mutedBars),pedals:cleanPedals(t.pedals),guitar:cleanGuitar(t.guitar),solo:false};project.tracks.splice(project.tracks.indexOf(t)+1,0,cp);selected=cp.id;selectedClip=null;closeArrangementMenu();draw();status('トラックを複製しました。')}
-function showTrackMenu(t){if(rendering||recording)return;closeArrangementMenu();let overlay=node('div','arrMenuOverlay'),panel=node('div','arrMenuPanel');arrangementMenu=overlay;overlay.onclick=e=>{if(e.target===overlay)closeArrangementMenu()};panel.append(node('strong','',t.name),btn('全て選択',()=>{closeArrangementMenu();selectWholeTrack(t)}),btn('名前を変更',()=>{let name=prompt('トラック名',t.name);if(name?.trim()){t.name=name.trim().slice(0,100);closeArrangementMenu();draw()}}),btn('トラック全体を複製',()=>duplicateWholeTrack(t),'primary'),btn('並び替え',()=>{closeArrangementMenu();showTrackOrder()}),btn(t.mute?'UNMUTE / トラック全体':'MUTE / トラック全体',()=>{t.mute=!t.mute;closeArrangementMenu();refreshPlayback();draw();status(t.name+(t.mute?' MUTE':' UNMUTE'))}),btn('閉じる',closeArrangementMenu));overlay.append(panel);document.body.append(overlay)}
+
+function showTrackQuickFX(t){
+ if(!libCanNavigate()||!project.tracks.includes(t))return;
+ closeArrangementMenu();
+ let p=studioDialog(t.name+' / REV・DLY');
+ p.append(node('div','hint','このトラックのリバーブ（残響）とディレイ（反響）の量を調整します。0%でOFFになります。'));
+ let controls=node('div','trackQuickFXMenu');
+ for(let [key,label] of [['reverb','REV / リバーブ'],['delay','DLY / ディレイ']]){
+  let row=node('div','trackQuickFXRow'),effect=getPedals(t)[key],value=node('strong','',label+' '+Math.round((effect.on?effect.mix:0)*100)+'%');
+  let slider=range(Math.round((effect.on?effect.mix:0)*100),0,100,1,v=>{
+   effect.mix=clamp(v/100,0,1);effect.on=effect.mix>.001;value.textContent=label+' '+Math.round(effect.mix*100)+'%';
+  });
+  slider.setAttribute('aria-label',label);
+  // Rebuild the playback graph once at the end of the gesture, not for every intermediate value.
+  slider.onchange=()=>{refreshPlayback();syncQuickFX(t,key)};
+  row.append(value,slider);controls.append(row);
+ }
+ p.append(controls,btn('閉じる',()=>{closeStudioModal();draw()},'primary'));
+}
+
+function showTrackMenu(t){if(rendering||recording)return;closeArrangementMenu();let overlay=node('div','arrMenuOverlay'),panel=node('div','arrMenuPanel');arrangementMenu=overlay;overlay.onclick=e=>{if(e.target===overlay)closeArrangementMenu()};panel.append(node('strong','',t.name),btn('全て選択',()=>{closeArrangementMenu();selectWholeTrack(t)}),btn('名前を変更',()=>{let name=prompt('トラック名',t.name);if(name?.trim()){t.name=name.trim().slice(0,100);closeArrangementMenu();draw()}}),btn('トラック全体を複製',()=>duplicateWholeTrack(t),'primary'),btn('並び替え',()=>{closeArrangementMenu();showTrackOrder()}),btn('REV・DLY 調整',()=>showTrackQuickFX(t)),btn(t.mute?'UNMUTE / トラック全体':'MUTE / トラック全体',()=>{t.mute=!t.mute;closeArrangementMenu();refreshPlayback();draw();status(t.name+(t.mute?' MUTE':' UNMUTE'))}),btn('閉じる',closeArrangementMenu));overlay.append(panel);document.body.append(overlay)}
 
 
 let editorExpanded=false,studioSelection=null,studioModal=null;
@@ -709,7 +739,7 @@ function panDial(t){
  let info=node('div','panInfo');info.append(choices,label);w.append(node('span','panTitle','PAN'),knob,info);w._paintPan();return w;
 }
 
-function studioTrackControls(t){let box=node('div','studioTrackControls'),a=node('div','studioMS');let m=btn('M',()=>{t.mute=!t.mute;refreshPlayback();draw()},t.mute?'active':''),solo=btn('S',()=>{t.solo=!t.solo;refreshPlayback();draw()},t.solo?'active':''),more=btn('⋯',()=>showTrackMenu(t));m.setAttribute('aria-label','ミュート');solo.setAttribute('aria-label','ソロ');more.setAttribute('aria-label','トラックメニュー');for(const b of [m,solo,more])b.addEventListener('click',e=>e.stopPropagation());a.append(m,solo,more);box.append(a,panDial(t),quickFX(t),trackMeter(t));return box}
+function studioTrackControls(t){let box=node('div','studioTrackControls'),a=node('div','studioMS');let m=btn('M',()=>{t.mute=!t.mute;refreshPlayback();draw()},t.mute?'active':''),solo=btn('S',()=>{t.solo=!t.solo;refreshPlayback();draw()},t.solo?'active':''),more=btn('⋯',()=>showTrackMenu(t));m.setAttribute('aria-label','ミュート');solo.setAttribute('aria-label','ソロ');more.setAttribute('aria-label','トラックメニュー');for(const b of [m,solo,more])b.addEventListener('click',e=>e.stopPropagation());a.append(m,solo,more);box.append(a,panDial(t));return box}
 function splitAudioAt(t,clipId,beat){let c=t.clips.find(x=>x.id===clipId);if(!c)return false;let delta=(beat-c.start)*beatSec();if(delta<=.01||delta>=c.duration-.01||t.clips.length>=200)return false;let cp={...c,id:id(),start:beat,offset:(c.offset||0)+delta,duration:c.duration-delta};c.duration=delta;buffers.set(cp.id,buffers.get(c.id));t.clips.push(cp);selectedClip=cp.id;return true}
 function selectStudioClip(t,bar,clipId=null){studioSelection={trackId:t.id,bar,clipId};selected=t.id;editBar=bar;selectedClip=clipId;draw()}
 function renderClipTools(){let root=$('clipTools');root.replaceChildren();let sel=studioSelection,t=project.tracks.find(t=>t.id===sel?.trackId);root.hidden=!t||selected!==t.id;if(root.hidden)return;if(sel.all){root.append(node('span','clipToolLabel','全て選択'),btn('コピー',()=>wholeTrackAction(t,false)),btn('切取',()=>wholeTrackAction(t,true)),btn('複製',()=>duplicateWholeTrack(t)),btn('⋯',()=>showTrackMenu(t)),btn('×',()=>{studioSelection=null;draw()}));return}let bar=sel.bar,c=sel.clipId;let copy=btn('コピー',()=>{let x=copyMeasure(t,bar,c);if(x){arrangementClipboard=x;status('コピーしました。')}});copy.disabled=!copyMeasure(t,bar,c);let paste=btn('貼付',()=>{if(!canPasteMeasure(t,arrangementClipboard))return;if(t.type!=='audio'&&measureOccupied(t,bar)&&!confirm('この小節を置き換えますか？'))return;stop(false);if(pasteMeasure(t,bar,arrangementClipboard)){draw();status('貼り付けました。')}else status('貼り付けできませんでした。')});paste.disabled=!canPasteMeasure(t,arrangementClipboard);copy.onclick=()=>{let x=copyMeasure(t,bar,c);if(x){arrangementClipboard=x;status('コピーしました。');renderClipTools()}};let edit=btn('編集',()=>{if(t.type==='audio')showEditor('edit');else openArrangementMIDI(t,bar)});let cut=btn('切取',()=>{if(cutMeasure(t,bar,c)){draw();status('切り取りました。貼り付け先を選択してください。')}});cut.disabled=copy.disabled;root.append(node('span','clipToolLabel',(bar+1)+'小節'),edit,copy,cut,paste);if(t.type==='audio'&&c)root.append(btn('スライス',()=>{let at=playBeat;stop(false);if(splitAudioAt(t,c,at)){studioSelection.clipId=selectedClip;draw();status('分割しました。')}else status('再生位置をクリップ内部に指定してください。')}));root.append(btn('削除',()=>{if(rendering||recording||!confirm('選択したクリップを削除しますか？'))return;stop(false);if(t.type==='audio'){if(!c)return;t.clips=t.clips.filter(x=>x.id!==c);buffers.delete(c);selectedClip=null}else if(t.machine){delete t.machine.arr[bar]}else t.notes=t.notes.filter(n=>n.beat<bar*4||n.beat>=(bar+1)*4);studioSelection=null;draw()},'danger'),btn(isBarMuted(t,bar)?'UNMUTE':'MUTE',()=>{toggleBarMute(t,bar);refreshPlayback();draw()}),btn('⋯',()=>showArrangementMenu(t,bar,c)),btn('×',()=>{studioSelection=null;renderClipTools()}))}
@@ -726,7 +756,7 @@ function showViewMenu(){
  group(p,field('移動先の小節',jump),btn('移動',()=>{let value=clamp(Math.round(num(jump.value,1)),1,project.bars);closeStudioModal();jumpToBar(value)},'primary'));
  p.append(btn('曲全体を縮小表示',()=>{closeStudioModal();$('fitBars').click()}),btn('曲構成マーカー',()=>{closeStudioModal();showSections()}),btn('トラックの並び替え',()=>{closeStudioModal();showTrackOrder()}));
  let detail=btn(document.body.classList.contains('landscapeDetail')?'横画面：詳細表示 ON':'横画面：詳細表示 OFF',()=>{let on=document.body.classList.toggle('landscapeDetail');detail.textContent='横画面：詳細表示 '+(on?'ON':'OFF')},'');
- p.append(detail,node('div','hint','横向きでは通常、PAN・REV・DLYをミックスにまとめてトラックを小さく表示します。詳細表示ONで元の操作に戻せます。'),btn('閉じる',closeStudioModal));
+ p.append(detail,node('div','hint','横向きではPANを省略してトラックを小さく表示します。詳細表示ONでPANを表示できます。REV・DLYは長押しメニューまたはミックス、レベルメーターはミックスで確認できます。'),btn('閉じる',closeStudioModal));
 }
 
 function showStudioSettings(){let p=studioDialog('曲の設定'),r=getLoopRange();let a=number(r.start+1,1,project.bars,1,()=>{}),b=number(r.end,1,project.bars,1,()=>{});group(p,field('ループ開始',a),field('終了',b),btn('適用',()=>{project.loopRange=cleanLoop({start:+a.value-1,end:+b.value},project.bars);closeStudioModal();changeLoop(loop)}));p.append(btn('作業範囲を512小節にする',()=>{stop(false);project.bars=MAX_BARS;project.workspaceVersion=1;sync();closeStudioModal();draw();status('512小節に拡張しました。')}),btn('全小節をループ範囲にする',()=>{project.loopRange={start:0,end:project.bars};closeStudioModal();changeLoop(loop)}),btn('保存・履歴',()=>{closeStudioModal();showEditor('files')}),btn('書き出し',()=>{closeStudioModal();showEditor('export')}),btn('音源管理',()=>{closeStudioModal();showEditor('sounds')}),btn('閉じる',closeStudioModal))}
