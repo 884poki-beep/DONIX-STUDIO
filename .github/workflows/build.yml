@@ -196,5 +196,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v0.9.3 >/dev/null 2>&1 || gh release create v0.9.3 --title 'DONIX STUDIO 0.9.3' --notes 'Measure and track mute, ten additional recorded instrument banks. Device testing required.' --prerelease
-          gh release upload v0.9.3 DONIX-STUDIO.apk --clobber
+          gh release view v0.9.4 >/dev/null 2>&1 || gh release create v0.9.4 --title 'DONIX STUDIO 0.9.4' --notes 'Clearly label recorded, standard SF2 and synthesized instruments in sound selectors. Device testing required.' --prerelease
+          gh release upload v0.9.4 DONIX-STUDIO.apk --clobber
