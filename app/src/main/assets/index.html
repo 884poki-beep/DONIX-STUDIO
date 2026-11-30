@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.8.0</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.8.1</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -1430,7 +1430,26 @@ function utauRecordedPhrase(entry,f,len,vib,velocity,phone){
  // No separate raw attack or boosted noise is mixed into the result.
  if(worldReady()){
   const out=worldFullNote(entry,f,len,0,velocity,50,phone||'',true,false,false);
-  const rate=UTAU_RATE,lag=rate/f,original=out.slice();
+  const rate=UTAU_RATE,lag=rate/f;
+  // H/F consonants need a short breath, not a sustained loud hiss.
+  if(/^[hf]/.test(phone||'')){
+   const span=Math.min(Math.floor(len*.55),Math.round(rate*clamp((entry.otoPreMs||80)/1000+.035,.065,.19)));
+   const ref=out.slice(),lo=worldLowpassZero(ref,rate);
+   const block=Math.max(1,Math.round(rate*.008));
+   let gain=1;
+   for(let i=0;i<span;i+=block){
+    let end=Math.min(span,i+block),xy=0,xx=0,yy=0;
+    for(let j=Math.max(i,Math.ceil(lag));j<end;j++){let a=ref[j],b=sampleLinear(ref,j-lag);xy+=a*b;xx+=a*a;yy+=b*b;}
+    let corr=xy/Math.sqrt(Math.max(1e-12,xx*yy));
+    let target=1-.58*(1-clamp((corr-.15)/.65,0,1));
+    for(let j=i;j<end;j++){
+     gain+=.025*(target-gain);
+     let edge=clamp(j/(rate*.004),0,1)*clamp((span-j)/(rate*.018),0,1);
+     out[j]=ref[j]*(1-edge*(1-gain))-(ref[j]-lo[j])*edge*(1-gain)*.35;
+    }
+   }
+  }
+  const original=out.slice();
   const protect=Math.min(len*.45,rate*Math.max(.045,Math.min(.15,(entry.otoPreMs||0)/1000+.025)));
   // Estimate periodic coherence locally before reducing aperiodic energy.
   // Preserve the attack, release and weakly voiced transitions.
