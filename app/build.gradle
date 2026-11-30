@@ -6,8 +6,8 @@ android {
         applicationId 'jp.donix.studio'
         minSdk 26
         targetSdk 35
-        versionCode 49
-        versionName '1.4.9'
+        versionCode 50
+        versionName '1.4.10'
     }
     signingConfigs {
         debug {
@@ -20,4 +20,15 @@ android {
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+ 
+// New runtime dependencies must be reviewed and documented before allowing them.
+tasks.register('verifyRuntimeDependencies') {
+    doLast {
+        def found = configurations.getByName('debugRuntimeClasspath').resolvedConfiguration.resolvedArtifacts
+        if (!found.isEmpty()) {
+            throw new GradleException('New runtime dependency requires license review: ' + found.collect { it.moduleVersion.id.toString() }.join(', '))
+        }
+    }
 }

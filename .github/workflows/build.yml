@@ -252,12 +252,29 @@ jobs:
           }
           console.log('128 GM instruments, eight drum kits, two Fender banks and ten additional recorded banks passed SF2 checks');
           NODE
+      - name: Check license records and new runtime dependencies
+        run: |
+          set -euo pipefail
+          for file in GeneralUser-GS-LICENSE.txt FreePats-LICENSE.txt Real-Sample-LICENSE.txt Japanese-Voice-LICENSE.txt THIRD_PARTY_LICENSES.txt DONIX-USAGE.txt; do
+            test -s "app/src/main/assets/$file"
+          done
+          cmp THIRD_PARTY_LICENSES.md app/src/main/assets/THIRD_PARTY_LICENSES.txt
+          cmp USAGE-DRAFT.txt app/src/main/assets/DONIX-USAGE.txt
+          gradle --no-daemon :app:verifyRuntimeDependencies
       - name: Build signed APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'android' }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'androiddebugkey' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'android' }}
         run: gradle --no-daemon :app:assembleDebug
+      - name: Verify license notices packaged in APK
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as z:
+              for name in ('GeneralUser-GS-LICENSE.txt','FreePats-LICENSE.txt','Real-Sample-LICENSE.txt','Japanese-Voice-LICENSE.txt','THIRD_PARTY_LICENSES.txt','DONIX-USAGE.txt'):
+                  assert z.getinfo('assets/'+name).file_size > 0, name
+          PY
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -269,5 +286,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.9 >/dev/null 2>&1 || gh release create v1.4.9 --title 'DONIX STUDIO 1.4.9' --notes 'Experimental clean singing: aligned-cycle noise reduction, smooth grain interpolation and consonant shaping. Previous modes retained.' --prerelease
-          gh release upload v1.4.9 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.10 >/dev/null 2>&1 || gh release create v1.4.10 --title 'DONIX STUDIO 1.4.10' --notes 'License center, user voicebank rights metadata, project credits export and runtime dependency review checks. Audio synthesis unchanged.' --prerelease
+          gh release upload v1.4.10 DONIX-STUDIO.apk --clobber
