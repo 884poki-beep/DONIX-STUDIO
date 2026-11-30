@@ -42,7 +42,7 @@ std::vector<float> render(const std::vector<double>& x,int length,double pitch,d
  double clean=limit(clarity/100,0,1);
  for(int i=0;i<frames;i++)for(int k=0;k<bins;k++){spec[i][k]=std::isfinite(spec[i][k])?std::max(1e-12,spec[i][k]):1e-12;ap[i][k]=limit(std::isfinite(ap[i][k])?ap[i][k]:.5,.001,.999);if(f0[i]>0)ap[i][k]=limit(ap[i][k]*(1-.45*clean),.001,.999);}
  // Full-phoneme mode retains the initial recording's unvoiced and voiced transitions.
- bool stable=attackMs>=1000; if(stable)attackMs-=1000;
+ bool cleanVowel=attackMs>=2000; bool stable=attackMs>=1000; if(stable)attackMs-=cleanVowel?2000:1000;
  bool full=attackMs>=0;
  double dur=length*1000.0/fs,sourceEnd=good.back()*frame;
  double attack=full?std::min(std::max(attackMs+22.0,good.front()*frame+12.0),std::min(180.0,sourceEnd*.70)):0;
@@ -59,7 +59,7 @@ std::vector<float> render(const std::vector<double>& x,int length,double pitch,d
   if(full){double ms=t*1000.0;double pos=ms<mappedAttack&&mappedAttack>0?ms*attack/mappedAttack:attack+(sourceEnd-attack)*limit((ms-mappedAttack)/std::max(1.0,dur-mappedAttack),0,1);source=static_cast<int>(limit(std::round(pos/frame),0,frames-1));if(ms>=mappedAttack&&f0[source]<=0){auto it=std::lower_bound(good.begin(),good.end(),source);source=it==good.end()?good.back():*it;}}
   double mod=std::sin(2*pi*5.4*t)*.018*limit(vib/100,0,1)*limit((t-.12)*5,0,1);
   target[i]=(full&&f0[source]<=0)?0.0:pitch*(1+mod);ss[i]=sp[source];aa[i]=av[source];
-  if(stable){double ms=t*1000.0;double p=ms<mappedAttack&&mappedAttack>0?ms*attack/mappedAttack:attack+(sourceEnd-attack)*limit((ms-mappedAttack)/std::max(1.0,dur-mappedAttack),0,1);double q=limit(p/frame,0,frames-1);int lo=static_cast<int>(q),hi=std::min(frames-1,lo+1);double w=q-lo;target[i]=(f0[w<.5?lo:hi]>0)?pitch*(1+mod):0.0;for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-w)*std::log(spec[lo][k])+w*std::log(spec[hi][k]));smoothAp[i][k]=(1-w)*ap[lo][k]+w*ap[hi][k];}ss[i]=smoothSp[i].data();aa[i]=smoothAp[i].data();}
+  if(stable){double ms=t*1000.0;double p=ms<mappedAttack&&mappedAttack>0?ms*attack/mappedAttack:attack+(sourceEnd-attack)*limit((ms-mappedAttack)/std::max(1.0,dur-mappedAttack),0,1);double q=limit(p/frame,0,frames-1);int lo=static_cast<int>(q),hi=std::min(frames-1,lo+1);double w=q-lo;target[i]=(f0[w<.5?lo:hi]>0)?pitch*(1+mod):0.0;for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-w)*std::log(spec[lo][k])+w*std::log(spec[hi][k]));smoothAp[i][k]=(1-w)*ap[lo][k]+w*ap[hi][k];}if(cleanVowel&&ms>=mappedAttack){double blend=limit((ms-mappedAttack)/20.0,0,1);auto it=std::lower_bound(good.begin(),good.end(),static_cast<int>(std::round(q)));int v=it==good.end()?good.back():*it;if(it!=good.begin()&&it!=good.end()&&q-*(it-1)<*it-q)v=*(it-1);target[i]=pitch*(1+mod);for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-blend)*std::log(smoothSp[i][k])+blend*std::log(spec[v][k]));double hz=k*static_cast<double>(fs)/fft;double cap=.12+.78*limit((hz-500)/3500,0,1);smoothAp[i][k]=(1-blend)*smoothAp[i][k]+blend*std::min(ap[v][k],cap);}}ss[i]=smoothSp[i].data();aa[i]=smoothAp[i].data();}
  }
  Synthesis(target.data(),nf,ss.data(),aa.data(),fft,frame,fs,ny,audio.data());
  std::vector<float> out(length);double peak=0;
@@ -81,7 +81,7 @@ int main(){
    std::printf("WORLD %.0f Hz energy %.5f period correlation %.4f\n",pitch,xx,corr);
   }
   std::vector<double> phrase(fs/2);unsigned seed=31;for(size_t i=0;i<phrase.size();i++){double t=i/static_cast<double>(fs);seed=1664525u*seed+1013904223u;if(t<.075)phrase[i]=.07*(seed/2147483648.0-1.0);else for(int h=1;h<=10;h++)phrase[i]+=.24/h*std::sin(2*pi*220*h*t);}
-  auto full=render(phrase,fs/4,330,0,80,75);double en=0;for(float v:full){if(!std::isfinite(v))throw std::runtime_error("WORLD full phoneme finite test");en+=v*v;}if(full.size()!=fs/4||en<.01)throw std::runtime_error("WORLD full phoneme test failed");std::printf("WORLD full phoneme test passed\n");auto stable=render(phrase,fs/4,330,0,80,1075);if(stable.size()!=fs/4)throw std::runtime_error("WORLD stable length");std::printf("WORLD stable test passed\n");return 0;
+  auto full=render(phrase,fs/4,330,0,80,75);double en=0;for(float v:full){if(!std::isfinite(v))throw std::runtime_error("WORLD full phoneme finite test");en+=v*v;}if(full.size()!=fs/4||en<.01)throw std::runtime_error("WORLD full phoneme test failed");std::printf("WORLD full phoneme test passed\n");auto stable=render(phrase,fs/4,330,0,80,1075);if(stable.size()!=fs/4)throw std::runtime_error("WORLD stable length");std::printf("WORLD stable test passed\n");auto cv=render(phrase,fs/4,330,0,80,2075);double energy=0;for(float v:cv){if(!std::isfinite(v))throw std::runtime_error("clean vowel finite");energy+=v*v;}if(cv.size()!=fs/4||energy<.01)throw std::runtime_error("clean vowel test");return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }
 #else
