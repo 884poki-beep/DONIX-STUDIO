@@ -290,5 +290,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.5.5 >/dev/null 2>&1 || gh release create v1.5.5 --title 'DONIX STUDIO 1.5.5' --notes 'Experimental WORLD adaptive high-band balance preserving recorded consonant attacks; previous WORLD modes retained.' --prerelease
-          gh release upload v1.5.5 DONIX-STUDIO.apk --clobber
+          gh release view v1.5.6 >/dev/null 2>&1 || gh release create v1.5.6 --title 'DONIX STUDIO 1.5.6' --notes 'Experimental WORLD adaptive high-band balance preserving recorded consonant attacks; previous WORLD modes retained.' --prerelease
+          gh release upload v1.5.6 DONIX-STUDIO.apk --clobber
