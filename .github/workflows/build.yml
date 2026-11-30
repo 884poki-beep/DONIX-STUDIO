@@ -286,5 +286,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.10 >/dev/null 2>&1 || gh release create v1.4.10 --title 'DONIX STUDIO 1.4.10' --notes 'License center, user voicebank rights metadata, project credits export and runtime dependency review checks. Audio synthesis unchanged.' --prerelease
-          gh release upload v1.4.10 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.11 >/dev/null 2>&1 || gh release create v1.4.11 --title 'DONIX STUDIO 1.4.11' --notes 'Live playback buffering, clip fades and sample-node cleanup. Experimental clearer singing-only mode, prior modes retained.' --prerelease
+          gh release upload v1.4.11 DONIX-STUDIO.apk --clobber

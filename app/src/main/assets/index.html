@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.4.10</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.4.11</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -208,7 +208,7 @@ function masterFX(c,input,output){
 function updateMasterFX(key,value){project[key]=value;if(liveFX&&ctx)liveFX[key].setTargetAtTime(value,ctx.currentTime,.02)}
 function masterFXControls(root){let rl=node('label','','リバーブ '+Math.round(num(project.reverb,.12)*100)+'% '),r=range(num(project.reverb,.12),0,.6,.01,x=>{updateMasterFX('reverb',x);rl.firstChild.nodeValue='リバーブ '+Math.round(x*100)+'% '});rl.append(r);let cl=node('label','','コーラス '+Math.round(num(project.chorus,0)*100)+'% '),c=range(num(project.chorus,0),0,.6,.01,x=>{updateMasterFX('chorus',x);cl.firstChild.nodeValue='コーラス '+Math.round(x*100)+'% '});cl.append(c);group(root,rl,cl)}
 
-function audio(){if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=.8;const limiter=ctx.createDynamicsCompressor(),bus=ctx.createGain();liveFX=masterFX(ctx,master,limiter);limiter.connect(bus);liveMaster=masterStage(ctx,bus,ctx.destination,cleanMaster(project.mastering))}return ctx}
+function audio(){if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'playback'});master=ctx.createGain();master.gain.value=.8;const limiter=ctx.createDynamicsCompressor(),bus=ctx.createGain();liveFX=masterFX(ctx,master,limiter);limiter.connect(bus);liveMaster=masterStage(ctx,bus,ctx.destination,cleanMaster(project.mastering))}return ctx}
 async function wake(){const c=audio();if(c.state==='suspended')await c.resume();return c}
 
 const PEDAL_DEFS=[["comp","Compressor","CP-1","#bc504c",[["sustain","SUSTAIN",0.45],["attack","ATTACK",0.4],["level","LEVEL",0.55]]],["od","OverDrive","OD-1","#f3c94d",[["level","LEVEL",0.55],["tone","TONE",0.5],["drive","DRIVE",0.4]]],["dist","Distortion","DS-1","#ed8245",[["level","LEVEL",0.48],["tone","TONE",0.48],["drive","DIST",0.55]]],["amp","Combo Amp","AM-1","#b2b3a9",[["gain","GAIN",0.34],["tone","TONE",0.55],["level","LEVEL",0.55]]],["chorus","Chorus","CH-1","#6fb2dd",[["rate","RATE",0.35],["depth","DEPTH",0.4],["mix","LEVEL",0.35]]],["delay","Delay","DL-1","#d3d4d7",[["time","TIME",0.38],["feedback","FEED",0.3],["mix","LEVEL",0.28]]],["reverb","Reverb","RV-1","#8968bc",[["decay","DECAY",0.4],["tone","TONE",0.55],["mix","LEVEL",0.28]]]];
@@ -405,7 +405,7 @@ class DonixSF2{
    src.buffer=this.buffer(c,z);let root=z.root<=127?z.root:60;src.playbackRate.value=lim(Math.pow(2,((key-root)*z.scale+z.tune)/1200),.015625,64);
    if((z.mode&1)&&z.ls>=z.start&&z.le<=z.end&&z.le-z.ls>2){src.loop=true;src.loopStart=(z.ls-z.start)/z.sample.rate;src.loopEnd=(z.le-z.start)/z.sample.rate}
    filter.type='lowpass';filter.frequency.value=lim(8.176*Math.pow(2,z.filter/1200),80,c.sampleRate*.45);filter.Q.value=lim(z.q/100,0,12);
-   src.connect(filter);filter.connect(gain);if(c.createStereoPanner&&Math.abs(z.pan)>.001){let pan=c.createStereoPanner();pan.pan.value=lim(z.pan,-1,1);gain.connect(pan);pan.connect(out)}else gain.connect(out);
+   src.connect(filter);filter.connect(gain);let pan=null;if(c.createStereoPanner&&Math.abs(z.pan)>.001){pan=c.createStereoPanner();pan.pan.value=lim(z.pan,-1,1);gain.connect(pan);pan.connect(out)}else gain.connect(out);if(typeof src.addEventListener==='function')src.addEventListener('ended',()=>{for(let n of [src,filter,gain,pan])try{n?.disconnect()}catch(e){}},{once:true});
    let length=Math.max(.015,dur),delay=Math.min(tc(z.delay),length*.2),a=Math.min(tc(z.attack),length*.8),h=tc(z.hold+z.keyHold*(60-key)),d=tc(z.decay+z.keyDecay*(60-key)),r=lim(tc(z.release),.025,2.5),amp=Math.max(.00001,.72*(this.voiceBoost||1)*cb(z.att)*Math.pow(v/127,1.6)/Math.sqrt(Math.max(1,zones.length*.5))),sustain=Math.max(.00001,amp*cb(z.sustain));
    const noteEnd=when+length,atkEnd=Math.min(noteEnd,when+delay+a),holdEnd=Math.min(noteEnd,atkEnd+h),decEnd=Math.min(noteEnd,holdEnd+d);
    gain.gain.setValueAtTime(.00001,when);gain.gain.setValueAtTime(.00001,when+delay);gain.gain.exponentialRampToValueAtTime(amp,atkEnd);gain.gain.setValueAtTime(amp,holdEnd);
@@ -485,9 +485,15 @@ function scheduleMetro(c,from,to,start){if(!metro)return;for(let b=Math.ceil(fro
 let liveSong=null,liveTimer=0;
 function liveQueue(tracks,from,to){let entries=[];for(const t of tracks){if(t.type==='audio'){for(const clip of t.clips){const b=buffers.get(clip.id);if(!b)continue;const length=Math.min(clip.duration??b.duration,b.duration-(clip.offset||0)),end=Math.min(to,clip.start+length/beatSec());if(end>from&&clip.start<to)entries.push({t,beat:Math.max(from,clip.start),end,clip,buffer:b})}}else for(const n of dmNotes(t)){let end=Math.min(to,n.beat+n.length);if(end>from&&n.beat<to)entries.push({t,beat:Math.max(from,n.beat),end,n})}}return entries.sort((a,b)=>a.beat-b.beat)}
 function trackLiveSources(before){for(let i=before;i<runNodes.length;i++){const n=runNodes[i];if(typeof n.addEventListener==='function')n.addEventListener('ended',()=>{const at=runNodes.indexOf(n);if(at>=0)runNodes.splice(at,1);try{n.disconnect()}catch(e){}},{once:true})}}
-function queueLiveVoice(e,song){let ch=song.channels.get(e.t.id);if(!ch)return;let t=e.t,g=ch.g,when=Math.max(ctx.currentTime+.012,song.start+(e.beat-song.from)*song.sec),dur=Math.max(.015,(e.end-e.beat)*song.sec),before=runNodes.length;try{if(e.clip){let src=ctx.createBufferSource();src.buffer=e.buffer;src.connect(g);src.start(when,(e.clip.offset||0)+(e.beat-e.clip.start)*song.sec,dur);runNodes.push(src)}else if(t.type==='drum')drum(ctx,g,e.n.pitch,when,e.n.velocity,runNodes,t.instrument);else guitarTone(ctx,g,t,e.n,when,dur,runNodes)}catch(err){try{if(t.type==='drum'){drum(ctx,g,e.n.pitch,when,e.n.velocity,runNodes,'osc_drums');song.warnings.add(t.name+'：一部ドラムを代替音源で再生')}else if(isRealSample(t.instrument)&&sfVoice(ctx,g,'gm_'+sampleGM(t.instrument),e.n.pitch,when,dur,e.n.velocity,runNodes)){song.warnings.add(t.name+'：実機録音を内蔵音源で代替')}else throw err}catch(x){song.warnings.add(t.name+'：一部音符をスキップ')}}finally{trackLiveSources(before)}}
-function pumpLive(){const song=liveSong;if(!song)return;let until=Math.min(song.to,song.from+(ctx.currentTime+2.5-song.start)/song.sec),prev=playbackWarnings;playbackWarnings=song.warnings;try{while(song.index<song.events.length&&song.events[song.index].beat<until)queueLiveVoice(song.events[song.index++],song);if(metro&&until>song.metroAt){let before=runNodes.length;let limit=Math.ceil(until);scheduleMetro(ctx,song.metroAt,Math.min(song.to,limit),song.start+(song.metroAt-song.from)*song.sec);song.metroAt=limit;trackLiveSources(before)}}finally{playbackWarnings=prev}let msg=summarizeAudioWarnings([...song.warnings]);if(msg&&msg!==song.lastWarning){song.lastWarning=msg;status(msg)}}
-function beginLive(tracks,from,start,warnings){const end=playbackBounds().to;const song={from,to:end,start,sec:beatSec(),events:liveQueue(tracks,from,end),index:0,metroAt:Math.ceil(from),channels:new Map(),warnings:new Set(warnings),lastWarning:''};for(const t of tracks){try{let ch=channel(ctx,t,master,runNodes);programAuto(ch.autoGain.gain,t,from,song.to,start,song.sec);programBarMute(ch.barGain.gain,t,from,song.to,start,song.sec);song.channels.set(t.id,ch)}catch(e){song.warnings.add(t.name+'：エフェクトエラー・スキップ')}}liveSong=song;pumpLive();return song}
+function liveClipSource(c,out,buffer,when,offset,dur,nodes){
+ let available=Math.min(dur,buffer.duration-offset);if(!(available>0))return;
+ let src=c.createBufferSource(),g=c.createGain(),fade=Math.min(.009,available/3);
+ src.buffer=buffer;src.connect(g);g.connect(out);g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(1,when+fade);g.gain.setValueAtTime(1,when+available-fade);g.gain.linearRampToValueAtTime(0,when+available);
+ src.addEventListener('ended',()=>{try{src.disconnect();g.disconnect()}catch(e){}},{once:true});src.start(when,offset,available);nodes.push(src);
+}
+function queueLiveVoice(e,song){let ch=song.channels.get(e.t.id);if(!ch)return;let t=e.t,g=ch.g,when=Math.max(ctx.currentTime+.012,song.start+(e.beat-song.from)*song.sec),dur=Math.max(.015,(e.end-e.beat)*song.sec),before=runNodes.length;try{if(e.clip){let intended=song.start+(e.beat-song.from)*song.sec,late=Math.max(0,when-intended);liveClipSource(ctx,g,e.buffer,when,(e.clip.offset||0)+(e.beat-e.clip.start)*song.sec+late,dur-late,runNodes)}else if(t.type==='drum')drum(ctx,g,e.n.pitch,when,e.n.velocity,runNodes,t.instrument);else guitarTone(ctx,g,t,e.n,when,dur,runNodes)}catch(err){try{if(t.type==='drum'){drum(ctx,g,e.n.pitch,when,e.n.velocity,runNodes,'osc_drums');song.warnings.add(t.name+'：一部ドラムを代替音源で再生')}else if(isRealSample(t.instrument)&&sfVoice(ctx,g,'gm_'+sampleGM(t.instrument),e.n.pitch,when,dur,e.n.velocity,runNodes)){song.warnings.add(t.name+'：実機録音を内蔵音源で代替')}else throw err}catch(x){song.warnings.add(t.name+'：一部音符をスキップ')}}finally{trackLiveSources(before)}}
+function pumpLive(initial=false){const song=liveSong;if(!song)return;let now=ctx.currentTime,until=Math.min(song.to,song.from+(now+3.5-song.start)/song.sec),urgent=song.from+(now+.35-song.start)/song.sec,deadline=performance.now()+10,prev=playbackWarnings;playbackWarnings=song.warnings;try{while(song.index<song.events.length&&song.events[song.index].beat<until){let e=song.events[song.index];if(!initial&&e.beat>urgent&&performance.now()>deadline)break;song.index++;queueLiveVoice(e,song)}if(metro&&until>song.metroAt){let before=runNodes.length;let limit=Math.ceil(until);scheduleMetro(ctx,song.metroAt,Math.min(song.to,limit),song.start+(song.metroAt-song.from)*song.sec);song.metroAt=limit;trackLiveSources(before)}}finally{playbackWarnings=prev}let msg=summarizeAudioWarnings([...song.warnings]);if(msg&&msg!==song.lastWarning){song.lastWarning=msg;status(msg)}}
+function beginLive(tracks,from,start,warnings){const end=playbackBounds().to;const song={from,to:end,start,sec:beatSec(),events:liveQueue(tracks,from,end),index:0,metroAt:Math.ceil(from),channels:new Map(),warnings:new Set(warnings),lastWarning:''};for(const t of tracks){try{let ch=channel(ctx,t,master,runNodes);programAuto(ch.autoGain.gain,t,from,song.to,start,song.sec);programBarMute(ch.barGain.gain,t,from,song.to,start,song.sec);song.channels.set(t.id,ch)}catch(e){song.warnings.add(t.name+'：エフェクトエラー・スキップ')}}liveSong=song;pumpLive(true);return song}
 
 async function play(from=playBeat){
  if(rendering)return;dmStopPreview();stop(false);const token=++playToken;let suspended=false;
@@ -500,14 +506,15 @@ async function play(from=playBeat){
    // Otherwise a large sampled guitar can consume the initial drum scheduling lead time.
    if(ctx.state==='running'){try{await ctx.suspend();suspended=ctx.state==='suspended'}catch(e){}}
    if(token!==playToken)return;
-   startedBeat=from;playBeat=from;startedAt=ctx.currentTime+(suspended?.075:.30);
+   startedBeat=from;playBeat=from;startedAt=ctx.currentTime+(suspended?.20:.45);
    const song=beginLive(tracks,from,startedAt,warnings);
    if(suspended){await ctx.resume();suspended=false}
-   if(token!==playToken)return;playing=true;liveTimer=setInterval(pumpLive,100);$('play').textContent='Ⅱ 一時停止';
+   if(token!==playToken)return;playing=true;liveTimer=setInterval(pumpLive,75);$('play').textContent='Ⅱ 一時停止';
    let solo=tracks.some(t=>t.solo),msg=summarizeAudioWarnings([...song.warnings]);status(msg||('再生中：'+tracks.length+'トラック'+(solo?'（ソロ有効）':'')));tick();
  }catch(e){if(token===playToken){stop();status('再生エラー: '+e.message)}}finally{if(suspended){try{await ctx.resume()}catch(e){}}}
 }
-function tick(){if(!playing)return;playBeat=clamp(startedBeat+Math.max(0,ctx.currentTime-startedAt)/beatSec(),0,totalBeats());position();if(playBeat>= (liveSong?.to??totalBeats())){if(loop&&!recording){play(playbackBounds().from);return}stop();return}raf=requestAnimationFrame(tick)}
+let lastLivePaint=-Infinity;
+function tick(){if(!playing)return;playBeat=clamp(startedBeat+Math.max(0,ctx.currentTime-startedAt)/beatSec(),0,totalBeats());let now=performance.now();if(now-lastLivePaint>=40){lastLivePaint=now;position()}if(playBeat>= (liveSong?.to??totalBeats())){if(loop&&!recording){play(playbackBounds().from);return}stop();return}raf=requestAnimationFrame(tick)}
 function stop(reset=true){stopPadVoices();playToken++;clearInterval(liveTimer);liveTimer=0;liveSong=null;if(playing&&ctx)playBeat=clamp(startedBeat+(ctx.currentTime-startedAt)/beatSec(),0,totalBeats());playing=false;cancelAnimationFrame(raf);for(const n of runNodes){try{n.stop()}catch(e){}try{n.disconnect()}catch(e){}}runNodes=[];liveChannels.clear();if(reset)playBeat=0;$('play').textContent='▶ 再生';position()}
 function position(){let h=$('head');if(h)h.style.left=(trackWidth()+playBeat*arrBarWidth/4)+'px';$('time').textContent=String(Math.floor(playBeat/4)+1).padStart(3,'0')+'.'+(Math.floor(playBeat%4)+1)}
 function node(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}function btn(txt,fn,cls){const b=node('button',cls,txt);b.onclick=fn;return b}function field(label,input){const l=node('label','',label+' ');l.append(input);return l}function number(v,min,max,step,fn){let e=node('input');e.type='number';e.value=v;e.min=min;e.max=max;e.step=step;e.onchange=()=>{const x=clamp(num(e.value,v),min,max);e.value=x;fn(x)};return e}function select(options,value,fn){let e=node('select');for(const [v,l] of options){let o=node('option','',l);o.value=v;e.append(o)}e.value=value;e.onchange=()=>fn(e.value);return e}function range(v,min,max,step,fn){let e=node('input');e.type='range';e.min=min;e.max=max;e.step=step;e.value=v;e.oninput=()=>fn(+e.value);return e}function group(parent,...items){const d=node('div','bar');d.append(...items);parent.append(d);return d}
@@ -902,14 +909,14 @@ const utauArticulationCache=new WeakMap();
 function utauArticulation(entry,phone){
  let cache=utauArticulationCache.get(entry);if(!cache){cache=new Map();utauArticulationCache.set(entry,cache)}if(cache.has(phone))return cache.get(phone);
  let src=entry.pcm,rate=entry.rate,{prefixStart,prefixEnd,stable}=utauStableVoice(entry),stop=Math.min(prefixEnd,stable[0]),start=Math.max(prefixStart,stop-Math.round(rate*.19));
- let frames=[],noise=null,unvoiced=/^(?:k|s|sh|t|ch|ts|h|f|p)/.test(phone);
+ let frames=[],noise=null,unvoiced=/^(?:k|s|sh|t|ch|ts|h|f|p)/.test(phone),burst=unvoiced||/^(?:b|d|g|z|j|v)/.test(phone);
  // Estimate the voiced transition using local pitch periods. Retain the
  // nasal/voiced consonant timbre, but pitch every voiced grain to the note.
  if(phone&&!unvoiced){let step=Math.max(1,Math.round(rate*.009));for(let c=start+Math.round(rate*.015);c<stop;c+=step){let q=utauPitch(src,rate,c);if(!q||q.score<.68||q.period<entry.period*.55||q.period>entry.period*1.8)continue;
   let a=Math.max(1,Math.round(c-q.period*.45)),b=Math.min(src.length-2,Math.round(c+q.period*.45)),m=a;for(let i=a+1;i<=b;i++)if(src[i]>src[m])m=i;
   if(m-q.period>=0&&m+q.period<src.length-1)frames.push({m,period:q.period});
  }}
- if(unvoiced&&stop>start){
+ if(burst&&stop>start){
   // Keep only brief, predominantly aperiodic high-frequency consonant
   // energy. Reject voiced frames so the original pitch cannot speak.
   let hp=new Float32Array(stop-start),lp=0,lp2=0,alpha=1-Math.exp(-2*Math.PI*1500/rate);
@@ -971,12 +978,12 @@ function utauCleanFilter(x,rate){
  let prev=0,hp=0,lp=0,alpha=Math.exp(-2*Math.PI*65/rate),beta=1-Math.exp(-2*Math.PI*6500/rate);
  for(let i=0;i<x.length;i++){let v=x[i];hp=alpha*(hp+v-prev);prev=v;lp+=beta*(hp-lp);x[i]=clamp(lp,-.95,.95)}
 }
-function utauRenderClean(entry,f,len,vib,velocity,clarity,phone){
+function utauRenderClean(entry,f,len,vib,velocity,clarity,phone,defined=false){
  let rate=UTAU_RATE,ratio=entry.rate/rate,{stable}=utauStableVoice(entry),{frames,noise}=utauArticulation(entry,phone),out=new Float32Array(len),weight=new Float32Array(len);
  if(!len||!stable.length)return out;
  let strength=clamp(clarity,0,100)/100,target=rate/f;
- let transition=frames.length?Math.min(Math.round(rate*(.035+.060*strength)),Math.floor(len*.36)):0;
- let noiseLen=noise?Math.min(Math.round(noise.length/ratio),Math.floor(len*.26),Math.round(rate*.065)):0;
+ let transition=frames.length?Math.min(Math.round(rate*(defined?.044+.075*strength:.035+.060*strength)),Math.floor(len*(defined?.42:.36))):0;
+ let noiseLen=noise?Math.min(Math.round(noise.length/ratio),Math.floor(len*(defined?.30:.26)),Math.round(rate*(defined?.072:.065))):0;
  // Shape the consonant independently, using a soft local envelope, not a
  // high-level burst or a raw spoken syllable.
  let begin=noiseLen,release=Math.max(1,Math.min(Math.round(rate*.019),Math.floor(len*.17)));
@@ -1003,11 +1010,12 @@ function utauRenderClean(entry,f,len,vib,velocity,clarity,phone){
   if(i<noiseLen){let p=i/Math.max(1,noiseLen)*(noise.length-1),fade=Math.min(1,i/Math.max(1,rate*.004),(noiseLen-i)/Math.max(1,rate*.008));
    // Keep consonant contrast, but cap harsh hiss. The original pitch is
    // never copied here: utauArticulation extracts aperiodic frames only.
-   out[i]=clamp(sampleLinear(noise,p)*fade*amp*(.48+.32*strength),-.12,.12);continue}
+   out[i]=clamp(sampleLinear(noise,p)*fade*amp*(defined?.60+.38*strength:.48+.32*strength),defined?-.15:-.12,defined?.15:.12);continue}
   let env=Math.min(1,(i-begin)/Math.max(1,rate*.005),(len-i)/release);
   out[i]=clamp((weight[i]>.00001?out[i]/weight[i]:0)*env*amp,-.95,.95);
  }
  utauCleanFilter(out,rate);
+ if(defined){let slow=0,fast=0,a=1-Math.exp(-2*Math.PI*1100/rate),b=1-Math.exp(-2*Math.PI*3400/rate);for(let i=0;i<len;i++){let x=out[i];slow+=a*(x-slow);fast+=b*(x-fast);out[i]=clamp(x+(fast-slow)*(.18+.22*strength),-.95,.95)}}
  // Make the very last samples fade to zero even after the filter.
  let tail=Math.min(len,Math.max(1,Math.round(rate*.003)));for(let i=0;i<tail;i++)out[len-1-i]*=i/tail;
  return out;
@@ -1053,8 +1061,8 @@ async function utauImport(file){
  try{let bank=await utauBuild(file,n=>libWait(true,'UTAU音源を解析中… '+n+' WAV'));let keys=await utauKeys();if(keys.length>=8&&!keys.includes(bank.name))throw Error('登録は8音源までです。不要な音源を解除してください。');if(keys.includes(bank.name)&&!confirm('同名の音源を置き換えますか？'))return;bank.id=bank.name;let db=await libDB(),tx=db.transaction('utaubanks','readwrite'),done=libDone(tx);tx.objectStore('utaubanks').put(bank);await done;utauBankCache=bank;utauSet(bank.id);status(bank.name+' / '+bank.count+'音を登録しました。');return bank}catch(e){libError(e)}finally{libWait(false)}
 }
 async function utauDelete(id){if(!id||!libCanNavigate()||!confirm('登録した歌声音源を解除しますか？ 生成済みの音声トラックは残ります。'))return false;let db=await libDB(),tx=db.transaction('utaubanks','readwrite'),done=libDone(tx);tx.objectStore('utaubanks').delete(id);await done;if(utauBankCache?.id===id)utauBankCache=null;if(utauSelected()===id)utauSet('');return true}
-function utauMode(){try{return localStorage.getItem('donixUtauMode149')||'singclean'}catch(e){return 'singclean'}}
-function utauSetMode(v){try{localStorage.setItem('donixUtauMode149',v)}catch(e){}}
+function utauMode(){try{return localStorage.getItem('donixUtauMode1511')||'singdefined'}catch(e){return 'singdefined'}}
+function utauSetMode(v){try{localStorage.setItem('donixUtauMode1511',v)}catch(e){}}
 async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voiceId=utauSelected()){
  if(!notes.length||notes.length!==units.length)throw Error('歌詞を割り当ててください。');
  let bank=await utauLoad(voiceId),start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;
@@ -1065,12 +1073,12 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
   if(unit.startsWith('[')){lookup=utauExtraKey(unit.slice(1,-1));entry=bank.extras?.[lookup];if(!entry)missing.add(unit);context='-';plan.push({entry,lead:0});continue}
   if(k&&notes[k].beat>notes[k-1].beat+notes[k-1].length+.025)context='-';
   let [c,v]=synthPhone(unit,prev);lookup=unit==='ー'?({a:'あ',i:'い',u:'う',e:'え',o:'お',n:'ん'}[prev]||'あ'):unit;
-  if(v){let linked=bank.vcv?.[context+' '+lookup],cv=bank.entries?.[lookup],fallback=bank.fallback?.[lookup];entry=mode==='cv'?cv:(mode==='singclean'||mode==='singclear'||mode==='sing'||mode==='clear')?(cv||bank.vcv?.['- '+lookup]||fallback):(linked||cv||fallback);if(!entry)missing.add(lookup);prev=v;context=v}else context='-';
+  if(v){let linked=bank.vcv?.[context+' '+lookup],cv=bank.entries?.[lookup],fallback=bank.fallback?.[lookup];entry=mode==='cv'?cv:(mode==='singdefined'||mode==='singclean'||mode==='singclear'||mode==='sing'||mode==='clear')?(cv||bank.vcv?.['- '+lookup]||fallback):(linked||cv||fallback);if(!entry)missing.add(lookup);prev=v;context=v}else context='-';
   plan.push({entry,lead:0,phone:c});
  }
  if(missing.size)throw Error('この音源に発音がありません：'+[...missing].join('・')+'。別の音源・発音方式を選ぶか、歌詞を調整してください。');
  for(let k=0;k<notes.length;k++){let n=notes[k],{entry,lead,phone}=plan[k],pos=Math.round((n.beat-start)*sec*rate),early=Math.min(pos,Math.round(lead*rate)),len=Math.min(out.length-pos,Math.round(n.length*sec*rate)),f=440*2**((n.pitch-69)/12);
-  if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):mode==='singclean'?utauRenderClean(entry,f,len,vib,n.velocity,clarity,phone||''):mode==='singclear'?utauRenderArticulated(entry,f,len,vib,n.velocity,clarity,phone||''):utauRenderUnit(entry,f,len,vib,n.velocity,clarity,mode==='sing');out.set(chunk,pos)}
+  if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):(mode==='singdefined'||mode==='singclean')?utauRenderClean(entry,f,len,vib,n.velocity,clarity,phone||'',mode==='singdefined'):mode==='singclear'?utauRenderArticulated(entry,f,len,vib,n.velocity,clarity,phone||''):utauRenderUnit(entry,f,len,vib,n.velocity,clarity,mode==='sing');out.set(chunk,pos)}
   if(k%8===0){progress(k+1,notes.length);await new Promise(r=>setTimeout(r,0))}
  }return {samples:out,start,rate};
 }
@@ -1079,7 +1087,7 @@ function utauControls(p){
  async function refreshInfo(){try{let bank=pick.value?await utauLoad(pick.value):null;info.textContent=bank?bank.name+' / CV '+Object.keys(bank.entries||{}).length+' / VCV '+Object.keys(bank.vcv||{}).length+' / 特殊 '+Object.keys(bank.extras||{}).length:'日本語UTAU音源のZIPを登録してください。'}catch(e){info.textContent=e.message}}
  async function refresh(){try{let keys=await utauKeys();pick.replaceChildren();pick.append(node('option','','音源を選択'));pick.options[0].value='';for(let key of keys){let o=node('option','',key);o.value=key;pick.append(o)}pick.value=keys.includes(utauSelected())?utauSelected():keys[0]||'';utauSet(pick.value);await refreshInfo()}catch(e){info.textContent=e.message}}
  file.onchange=async()=>{let f=file.files?.[0];file.value='';if(f){await utauImport(f);await refresh()}};
- row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pick),field('発音方式',select([['singclean','歌声のみ・明瞭＋ノイズ低減（推奨）'],['singclear','歌声のみ・明瞭（旧）'],['sing','歌声のみ（従来）'],['clear','発音付き（単独音優先）'],['auto','発音付き（連続音優先）'],['cv','発音付き（単独音のみ）']],utauMode(),utauSetMode)),info,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 250MB、8音源まで。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
+ row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pick),field('発音方式',select([['singdefined','歌声のみ・発音強調（推奨）'],['singclean','歌声のみ・明瞭＋ノイズ低減'],['singclear','歌声のみ・明瞭（旧）'],['sing','歌声のみ（従来）'],['clear','発音付き（単独音優先）'],['auto','発音付き（連続音優先）'],['cv','発音付き（単独音のみ）']],utauMode(),utauSetMode)),info,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 250MB、8音源まで。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
 }
 
 async function previewClearJapanese(t,voice,vib,clarity){
