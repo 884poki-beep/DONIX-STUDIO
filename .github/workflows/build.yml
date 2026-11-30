@@ -290,5 +290,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.5.0 >/dev/null 2>&1 || gh release create v1.5.0 --title 'DONIX STUDIO 1.5.0' --notes 'Experimental native WORLD vocoder mode, recorded consonants and on-device synthesis, pinned upstream and BSD license. Previous modes retained.' --prerelease
-          gh release upload v1.5.0 DONIX-STUDIO.apk --clobber
+          gh release view v1.5.1 >/dev/null 2>&1 || gh release create v1.5.1 --title 'DONIX STUDIO 1.5.1' --notes 'Fix native WORLD Synthesis API argument order; identify WORLD-generated tracks separately. Native smoke test and APK packaging checks required.' --prerelease
+          gh release upload v1.5.1 DONIX-STUDIO.apk --clobber

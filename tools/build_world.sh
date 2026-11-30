@@ -25,6 +25,7 @@ for pair in 'arm64-v8a:aarch64-linux-android' 'armeabi-v7a:armv7a-linux-androide
   dest="$root/app/src/main/jniLibs/$abi"
   mkdir -p "$dest"
   "$bin/${target}26-clang++" -std=c++11 -O2 -fPIC -shared -static-libstdc++ -Wl,-z,max-page-size=16384 -I"$src" "$adapter" "${files[@]}" -o "$dest/libdonix_world.so"
-  "$bin/llvm-readelf" -Ws "$dest/libdonix_world.so" | grep 'Java_jp_donix_studio_MainActivity_nativeWorld' >/dev/null
+  "$bin/llvm-readelf" -Ws "$dest/libdonix_world.so" > "$work/symbols.txt"
+  grep 'Java_jp_donix_studio_MainActivity_nativeWorld' "$work/symbols.txt" >/dev/null
 done
 cp "$work/world/LICENSE.txt" "$root/app/src/main/assets/WORLD-LICENSE.txt"

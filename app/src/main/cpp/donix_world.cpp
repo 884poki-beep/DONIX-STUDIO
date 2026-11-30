@@ -51,7 +51,7 @@ std::vector<float> render(const std::vector<double>& x,int length,double pitch,d
   double mod=std::sin(2*pi*5.4*t)*.018*limit(vib/100,0,1)*limit((t-.12)*5,0,1);
   target[i]=pitch*(1+mod);ss[i]=sp[source];aa[i]=av[source];
  }
- Synthesis(target.data(),nf,ss.data(),fft,aa.data(),frame,fs,ny,audio.data());
+ Synthesis(target.data(),nf,ss.data(),aa.data(),fft,frame,fs,ny,audio.data());
  std::vector<float> out(length);double peak=0;
  for(int i=0;i<length;i++){double v=audio[i+padding];if(!std::isfinite(v))throw std::runtime_error("Non-finite WORLD output");peak=std::max(peak,std::abs(v));out[i]=static_cast<float>(v);}
  if(peak<1e-8)throw std::runtime_error("Silent WORLD output");
