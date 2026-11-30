@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.4.11</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.4.12</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -978,12 +978,33 @@ function utauCleanFilter(x,rate){
  let prev=0,hp=0,lp=0,alpha=Math.exp(-2*Math.PI*65/rate),beta=1-Math.exp(-2*Math.PI*6500/rate);
  for(let i=0;i<x.length;i++){let v=x[i];hp=alpha*(hp+v-prev);prev=v;lp+=beta*(hp-lp);x[i]=clamp(lp,-.95,.95)}
 }
-function utauRenderClean(entry,f,len,vib,velocity,clarity,phone,defined=false){
- let rate=UTAU_RATE,ratio=entry.rate/rate,{stable}=utauStableVoice(entry),{frames,noise}=utauArticulation(entry,phone),out=new Float32Array(len),weight=new Float32Array(len);
+// Restore a short, audible plosive without replaying a recorded syllable.
+// Use the recorded aperiodic consonant when available; if it is missing,
+// a quiet, deterministic filtered release is used only for unvoiced stops.
+function utauStopCue(entry,phone,noise){
+ let rate=entry.rate,isStop=/^[ktp]/.test(phone)&&! /^(?:ts|ch)/.test(phone);
+ if(!isStop)return noise;
+ let n=Math.round(rate*(phone.startsWith('k')?.030:.022)),out=new Float32Array(n),best=0;
+ if(noise){for(let i=0;i<noise.length;i++)if(Math.abs(noise[i])>Math.abs(noise[best]))best=i}
+ let from=noise?Math.max(0,Math.min(noise.length-1,best-Math.round(rate*.005))):0;
+ let span=noise?Math.min(noise.length-from,n):0,seed=19481,lp=0,slow=0,fast=0,peak=0;
+ for(let i=0;i<n;i++){
+  let t=i/rate,env=Math.min(1,t/.002)*Math.exp(-Math.max(0,t-.004)/.011)*Math.min(1,(n-i)/Math.max(1,rate*.004));
+  let v=0;if(span>2){let p=from+i/Math.max(1,n-1)*(span-1);v=sampleLinear(noise,Math.min(noise.length-1.001,p))}
+  else{seed=(Math.imul(seed,1664525)+1013904223)>>>0;let white=seed/2147483648-1;slow+=.25*(white-slow);fast+=.72*(white-fast);v=(fast-slow)*.15}
+  out[i]=v*env;peak=Math.max(peak,Math.abs(out[i]));
+ }
+ if(peak<.0001&&noise)return utauStopCue(entry,phone,null);
+ if(peak<.0001)return null;
+ for(let i=0;i<n;i++)out[i]*=Math.min(8,.23/peak);
+ return out;
+}
+function utauRenderClean(entry,f,len,vib,velocity,clarity,phone,defined=false,consistent=false){
+ let rate=UTAU_RATE,ratio=entry.rate/rate,{stable}=utauStableVoice(entry),{frames,noise}=utauArticulation(entry,phone),out=new Float32Array(len),weight=new Float32Array(len);if(consistent)noise=utauStopCue(entry,phone,noise);
  if(!len||!stable.length)return out;
  let strength=clamp(clarity,0,100)/100,target=rate/f;
  let transition=frames.length?Math.min(Math.round(rate*(defined?.044+.075*strength:.035+.060*strength)),Math.floor(len*(defined?.42:.36))):0;
- let noiseLen=noise?Math.min(Math.round(noise.length/ratio),Math.floor(len*(defined?.30:.26)),Math.round(rate*(defined?.072:.065))):0;
+ let isStop=/^[ktp]/.test(phone)&&! /^(?:ts|ch)/.test(phone),noiseLen=noise?Math.min(Math.round(noise.length/ratio),Math.floor(len*(consistent&&isStop?.40:defined?.30:.26)),Math.round(rate*(defined?.072:.065))):0;
  // Shape the consonant independently, using a soft local envelope, not a
  // high-level burst or a raw spoken syllable.
  let begin=noiseLen,release=Math.max(1,Math.min(Math.round(rate*.019),Math.floor(len*.17)));
@@ -1010,7 +1031,7 @@ function utauRenderClean(entry,f,len,vib,velocity,clarity,phone,defined=false){
   if(i<noiseLen){let p=i/Math.max(1,noiseLen)*(noise.length-1),fade=Math.min(1,i/Math.max(1,rate*.004),(noiseLen-i)/Math.max(1,rate*.008));
    // Keep consonant contrast, but cap harsh hiss. The original pitch is
    // never copied here: utauArticulation extracts aperiodic frames only.
-   out[i]=clamp(sampleLinear(noise,p)*fade*amp*(defined?.60+.38*strength:.48+.32*strength),defined?-.15:-.12,defined?.15:.12);continue}
+   let emphasis=consistent&&isStop?(.88+.48*strength):defined?.60+.38*strength:.48+.32*strength,limit=consistent&&isStop?.23:defined?.15:.12;out[i]=clamp(sampleLinear(noise,p)*fade*amp*emphasis,-limit,limit);continue}
   let env=Math.min(1,(i-begin)/Math.max(1,rate*.005),(len-i)/release);
   out[i]=clamp((weight[i]>.00001?out[i]/weight[i]:0)*env*amp,-.95,.95);
  }
@@ -1061,8 +1082,8 @@ async function utauImport(file){
  try{let bank=await utauBuild(file,n=>libWait(true,'UTAU音源を解析中… '+n+' WAV'));let keys=await utauKeys();if(keys.length>=8&&!keys.includes(bank.name))throw Error('登録は8音源までです。不要な音源を解除してください。');if(keys.includes(bank.name)&&!confirm('同名の音源を置き換えますか？'))return;bank.id=bank.name;let db=await libDB(),tx=db.transaction('utaubanks','readwrite'),done=libDone(tx);tx.objectStore('utaubanks').put(bank);await done;utauBankCache=bank;utauSet(bank.id);status(bank.name+' / '+bank.count+'音を登録しました。');return bank}catch(e){libError(e)}finally{libWait(false)}
 }
 async function utauDelete(id){if(!id||!libCanNavigate()||!confirm('登録した歌声音源を解除しますか？ 生成済みの音声トラックは残ります。'))return false;let db=await libDB(),tx=db.transaction('utaubanks','readwrite'),done=libDone(tx);tx.objectStore('utaubanks').delete(id);await done;if(utauBankCache?.id===id)utauBankCache=null;if(utauSelected()===id)utauSet('');return true}
-function utauMode(){try{return localStorage.getItem('donixUtauMode1511')||'singdefined'}catch(e){return 'singdefined'}}
-function utauSetMode(v){try{localStorage.setItem('donixUtauMode1511',v)}catch(e){}}
+function utauMode(){try{return localStorage.getItem('donixUtauMode1512')||'singconsistent'}catch(e){return 'singconsistent'}}
+function utauSetMode(v){try{localStorage.setItem('donixUtauMode1512',v)}catch(e){}}
 async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voiceId=utauSelected()){
  if(!notes.length||notes.length!==units.length)throw Error('歌詞を割り当ててください。');
  let bank=await utauLoad(voiceId),start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;
@@ -1073,12 +1094,12 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
   if(unit.startsWith('[')){lookup=utauExtraKey(unit.slice(1,-1));entry=bank.extras?.[lookup];if(!entry)missing.add(unit);context='-';plan.push({entry,lead:0});continue}
   if(k&&notes[k].beat>notes[k-1].beat+notes[k-1].length+.025)context='-';
   let [c,v]=synthPhone(unit,prev);lookup=unit==='ー'?({a:'あ',i:'い',u:'う',e:'え',o:'お',n:'ん'}[prev]||'あ'):unit;
-  if(v){let linked=bank.vcv?.[context+' '+lookup],cv=bank.entries?.[lookup],fallback=bank.fallback?.[lookup];entry=mode==='cv'?cv:(mode==='singdefined'||mode==='singclean'||mode==='singclear'||mode==='sing'||mode==='clear')?(cv||bank.vcv?.['- '+lookup]||fallback):(linked||cv||fallback);if(!entry)missing.add(lookup);prev=v;context=v}else context='-';
+  if(v){let linked=bank.vcv?.[context+' '+lookup],cv=bank.entries?.[lookup],fallback=bank.fallback?.[lookup];entry=mode==='cv'?cv:(mode==='singconsistent'||mode==='singdefined'||mode==='singclean'||mode==='singclear'||mode==='sing'||mode==='clear')?(cv||bank.vcv?.['- '+lookup]||fallback):(linked||cv||fallback);if(!entry)missing.add(lookup);prev=v;context=v}else context='-';
   plan.push({entry,lead:0,phone:c});
  }
  if(missing.size)throw Error('この音源に発音がありません：'+[...missing].join('・')+'。別の音源・発音方式を選ぶか、歌詞を調整してください。');
  for(let k=0;k<notes.length;k++){let n=notes[k],{entry,lead,phone}=plan[k],pos=Math.round((n.beat-start)*sec*rate),early=Math.min(pos,Math.round(lead*rate)),len=Math.min(out.length-pos,Math.round(n.length*sec*rate)),f=440*2**((n.pitch-69)/12);
-  if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):(mode==='singdefined'||mode==='singclean')?utauRenderClean(entry,f,len,vib,n.velocity,clarity,phone||'',mode==='singdefined'):mode==='singclear'?utauRenderArticulated(entry,f,len,vib,n.velocity,clarity,phone||''):utauRenderUnit(entry,f,len,vib,n.velocity,clarity,mode==='sing');out.set(chunk,pos)}
+  if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):(mode==='singconsistent'||mode==='singdefined'||mode==='singclean')?utauRenderClean(entry,f,len,vib,n.velocity,clarity,phone||'',mode!=='singclean',mode==='singconsistent'):mode==='singclear'?utauRenderArticulated(entry,f,len,vib,n.velocity,clarity,phone||''):utauRenderUnit(entry,f,len,vib,n.velocity,clarity,mode==='sing');out.set(chunk,pos)}
   if(k%8===0){progress(k+1,notes.length);await new Promise(r=>setTimeout(r,0))}
  }return {samples:out,start,rate};
 }
@@ -1087,7 +1108,7 @@ function utauControls(p){
  async function refreshInfo(){try{let bank=pick.value?await utauLoad(pick.value):null;info.textContent=bank?bank.name+' / CV '+Object.keys(bank.entries||{}).length+' / VCV '+Object.keys(bank.vcv||{}).length+' / 特殊 '+Object.keys(bank.extras||{}).length:'日本語UTAU音源のZIPを登録してください。'}catch(e){info.textContent=e.message}}
  async function refresh(){try{let keys=await utauKeys();pick.replaceChildren();pick.append(node('option','','音源を選択'));pick.options[0].value='';for(let key of keys){let o=node('option','',key);o.value=key;pick.append(o)}pick.value=keys.includes(utauSelected())?utauSelected():keys[0]||'';utauSet(pick.value);await refreshInfo()}catch(e){info.textContent=e.message}}
  file.onchange=async()=>{let f=file.files?.[0];file.value='';if(f){await utauImport(f);await refresh()}};
- row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pick),field('発音方式',select([['singdefined','歌声のみ・発音強調（推奨）'],['singclean','歌声のみ・明瞭＋ノイズ低減'],['singclear','歌声のみ・明瞭（旧）'],['sing','歌声のみ（従来）'],['clear','発音付き（単独音優先）'],['auto','発音付き（連続音優先）'],['cv','発音付き（単独音のみ）']],utauMode(),utauSetMode)),info,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 250MB、8音源まで。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
+ row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pick),field('発音方式',select([['singconsistent','歌声のみ・子音安定（推奨）'],['singdefined','歌声のみ・発音強調（旧）'],['singclean','歌声のみ・明瞭＋ノイズ低減'],['singclear','歌声のみ・明瞭（旧）'],['sing','歌声のみ（従来）'],['clear','発音付き（単独音優先）'],['auto','発音付き（連続音優先）'],['cv','発音付き（単独音のみ）']],utauMode(),utauSetMode)),info,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 250MB、8音源まで。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
 }
 
 async function previewClearJapanese(t,voice,vib,clarity){
