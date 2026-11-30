@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.7.0</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.7.1</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -1287,7 +1287,7 @@ async function utauImport(file){
 async function utauDelete(id){if(!id||!libCanNavigate()||!confirm('登録した歌声音源を解除しますか？ 生成済みの音声トラックは残ります。'))return false;let db=await libDB(),tx=db.transaction('utaubanks','readwrite'),done=libDone(tx);tx.objectStore('utaubanks').delete(id);await done;if(utauBankCache?.id===id)utauBankCache=null;if(utauSelected()===id)utauSet('');return true}
 function utauCueMode(){try{let v=localStorage.getItem('donixUtauCueMode');return ['off','natural','weak','legacy'].includes(v)?v:'natural'}catch(e){return 'natural'}}
 function utauSetCueMode(v){try{if(['off','natural','weak','legacy'].includes(v))localStorage.setItem('donixUtauCueMode',v)}catch(e){}}
-function utauMode(){try{localStorage.removeItem('donixUtauMode1506')}catch(e){}return 'periodicclear'}
+function utauMode(){try{localStorage.removeItem('donixUtauMode1506')}catch(e){}return 'recordedphrase'}
 // Native WORLD: the registered waveform remains on the device.
 function worldEncode(pcm){
  let bytes=new Uint8Array(pcm.length*2),view=new DataView(bytes.buffer);
@@ -1424,6 +1424,26 @@ function utauPeriodicClear(entry,f,len,vib,velocity,phone,clarity){
  for(let i=0;i<len;i++){if(i<attack){out[i]=sampleLinear(noise,i/Math.max(1,attack)*(noise.length-1))*(.8+.4*strength)*Math.min(1,i/(rate*.002),(attack-i)/(rate*.004));}else out[i]*=gain*Math.min(1,(i-attack)/(rate*.006),(len-1-i)/(rate*.012));}
  for(let i=0;i<len;i++)out[i]=clamp(out[i],-.9,.9);return out;
 }
+// Recorded consonant + pitch-synchronous vowel, one output stream.
+function utauRecordedPhrase(entry,f,len,vib,velocity,phone){
+ const rate=UTAU_RATE,src=entry.pcm,ratio=entry.rate/rate,period=entry.period;
+ const out=new Float32Array(len),weights=new Float32Array(len);
+ const marks=entry.marks.filter(m=>m-period>=0&&m+period<src.length-1);
+ if(!marks.length||!len)return out;
+ const first=marks[0],pre=Number.isFinite(entry.otoPreMs)?entry.otoPreMs*entry.rate/1000:first;
+ const begin=phone?Math.max(0,Math.min(first,pre)-entry.rate*.12):first;
+ const attack=phone?Math.min(Math.round((first-begin)/ratio),Math.floor(len*.45),Math.round(rate*.16)):0;
+ const fade=Math.min(attack,Math.round(rate*.012)),join=attack-fade,target=rate/Math.max(40,f);
+ const radius=Math.ceil(Math.max(period/ratio,target*.65)),scale=Math.min(ratio,period/radius);
+ for(let center=join;center<len+radius;){
+  const u=clamp((center-join)/Math.max(1,len-join),0,1),idx=u*(marks.length-1),a=Math.floor(idx),b=Math.min(marks.length-1,a+1),mix=idx-a;
+  for(let j=-radius;j<=radius;j++){const i=Math.round(center)+j;if(i<join||i>=len)continue;const w=.5+.5*Math.cos(Math.PI*j/radius),x=sampleLinear(src,clamp(marks[a]+j*scale,0,src.length-2)),y=sampleLinear(src,clamp(marks[b]+j*scale,0,src.length-2));out[i]+=w*(x*(1-mix)+y*mix);weights[i]+=w;}
+  const t=(center-join)/rate;center+=target/(1+.018*clamp(vib/100,0,1)*Math.sin(2*Math.PI*5.4*t)*clamp((t-.1)*5,0,1));
+ }
+ const amp=.45+.55*clamp(velocity,0,1);
+ for(let i=0;i<len;i++){const vowel=weights[i]>1e-5?out[i]/weights[i]:0,original=i<attack?sampleLinear(src,clamp(begin+i/Math.max(1,attack)*(first-begin),0,src.length-2)):0;const w=i<join?0:i>=attack?1:.5-.5*Math.cos(Math.PI*(i-join)/Math.max(1,fade));const env=Math.min(1,i/Math.max(1,rate*.004),(len-1-i)/Math.max(1,rate*.009));out[i]=(original*(1-w)+vowel*w)*amp*env;}
+ return out;
+}
 function utauJoinEnvelope(out,chunk,pos,pre){let at=pos-pre;for(let i=0;i<chunk.length&&at+i<out.length;i++){let w=i<pre?.5-.5*Math.cos(Math.PI*(i+1)/pre):1;out[at+i]=out[at+i]*(1-w)+chunk[i]*w;}}
 function worldPhraseNote(entry,f,len,vib,vel,clarity,phone){
  // Never mix the original pitched recording into the synthesized voice.
@@ -1449,14 +1469,14 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
  // attenuating their natural attacks. No sample data is embedded in the app.
  if(mode==='singtimedsmooth'&&clickAmount){let seen=new Set();for(let k=0;k<plan.length&&clickTemplates.length<5;k++){let {entry,cue,phone}=plan[k];if(!cue?.timed||!entry||seen.has(cue))continue;seen.add(cue);let n=notes[k],len=Math.min(Math.round(n.length*sec*rate),Math.round(rate*.15));if(len<rate*.035)continue;let f=440*2**((n.pitch-69)/12),ref=utauRenderTimedK(entry,f,len,vib,n.velocity,clarity,phone,cue,true),end=Math.min(Math.round(cue.pcm.length*rate/cue.rate),Math.floor(len*.38)),peak=utauClickPeak(ref,rate,end),t=utauClickTemplate(ref,rate,peak.at);if(t)clickTemplates.push(t)}}
  for(let k=0;k<notes.length;k++){let n=notes[k],{entry,lead,phone,cue}=plan[k],pos=Math.round((n.beat-start)*sec*rate),early=Math.min(pos,Math.round(lead*rate)),len=Math.min(out.length-pos,Math.round(n.length*sec*rate)),f=440*2**((n.pitch-69)/12);
-  if(mode==='periodicclear'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicClear(entry,f,len,vib,n.velocity,phone||'',clarity);out.set(chunk,pos);}else if(mode==='periodic'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicNote(entry,f,len,vib,n.velocity,phone||'');out.set(chunk,pos);}else if(mode==='worldjoin'&&entry&&!entry.raw&&len>0){
+  if(mode==='recordedphrase'&&entry&&!entry.raw&&len>0){let chunk=utauRecordedPhrase(entry,f,len,vib,n.velocity,phone||'');out.set(chunk,pos);}else if(mode==='periodicclear'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicClear(entry,f,len,vib,n.velocity,phone||'',clarity);out.set(chunk,pos);}else if(mode==='periodic'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicNote(entry,f,len,vib,n.velocity,phone||'');out.set(chunk,pos);}else if(mode==='worldjoin'&&entry&&!entry.raw&&len>0){
  let contiguous=k>0&&plan[k-1].entry&&!plan[k-1].entry.raw&&Math.abs(n.beat-notes[k-1].beat-notes[k-1].length)<.002;
  let pre=contiguous?Math.min(pos,Math.round(rate*.025),Math.round(rate*Math.max(0,entry.otoPreMs||0)/1000),Math.floor(len*.12),Math.floor(notes[k-1].length*sec*rate*.15)):0;
  let chunk=worldFullNote(entry,f,len+pre,vib,n.velocity,clarity,phone||'',false,false,2);
  utauJoinEnvelope(out,chunk,pos,pre);
  }else if((mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin')&&entry&&!entry.raw&&len>0){let pre=Math.min(pos,Math.round(rate*.035),Math.round(rate*Math.max(0,entry.otoPreMs||0)/1000),Math.floor(len*.15));if(k===0)pre=0;let chunk=worldPhraseNote(entry,f,len+pre,vib,n.velocity,clarity,phone||'');let at=pos-pre;for(let i=0;i<chunk.length&&at+i<out.length;i++){let overlap=Math.max(1,Math.min(pre,rate*.035,Number.isFinite(entry.otoOverlapMs)?Math.max(rate*.004,entry.otoOverlapMs*rate/1000):rate*.018));let w=i<overlap?.5-.5*Math.cos(Math.PI*i/overlap):1;out[at+i]=out[at+i]*(1-w)+chunk[i]*w}}else if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):(mode==='worldconnected'||mode==='worldbalanced'||mode==='worldfull')?worldFullNote(entry,f,len,vib,n.velocity,clarity,phone||'',mode!=='worldfull',mode==='worldconnected'):mode==='world'?worldNote(entry,f,len,vib,n.velocity,clarity,phone||'',cue):(mode==='singtimedsmooth'||mode==='singtimed')&&/^k/.test(phone||'')?utauRenderTimedK(entry,f,len,vib,n.velocity,clarity,phone,cue,mode==='singtimedsmooth'):mode==='singrecorded'&&/^k/.test(phone||'')?utauRenderRecordedK(entry,f,len,vib,n.velocity,clarity,phone,cue):(mode==='singtimedsmooth'||mode==='singtimed'||mode==='singrecorded'||mode==='singnatural'||mode==='singquiet'||mode==='singconsistent'||mode==='singdefined'||mode==='singclean')?utauRenderClean(entry,f,len,vib,n.velocity,clarity,phone||'',mode!=='singclean',mode==='singconsistent',(mode==='singtimedsmooth'||mode==='singtimed'||mode==='singrecorded'||mode==='singnatural'||mode==='singquiet')?(cueMode==='off'?'off':'natural'):cueMode,mode==='singquiet'||mode==='singnatural'||mode==='singrecorded'||mode==='singtimed'||mode==='singtimedsmooth',mode==='singnatural'||mode==='singrecorded'||mode==='singtimed'||mode==='singtimedsmooth'):mode==='singclear'?utauRenderArticulated(entry,f,len,vib,n.velocity,clarity,phone||'',cueMode):utauRenderUnit(entry,f,len,vib,n.velocity,clarity,mode==='sing');if(mode==='singtimedsmooth'&&clickAmount&&!entry.raw){let at=-1;if(/^k/.test(phone||'')&&cue?.timed){let end=Math.min(Math.round(cue.pcm.length*rate/cue.rate),Math.floor(len*.38));at=utauClickPeak(chunk,rate,end).at}else{for(let t of clickTemplates){at=utauMatchClick(chunk,rate,t);if(at>=0)break}}if(at>=0)utauClickReduce(chunk,rate,at,clickAmount)}if(mode==='worldconnected'&&!entry.raw&&k>0&&!plan[k-1].entry?.raw&&Math.abs(n.beat-notes[k-1].beat-notes[k-1].length)<.002&&pos>0){let overlap=Math.min(Math.round(rate*.004),pos,Math.floor(chunk.length/4));for(let i=0;i<overlap;i++){let w=(i+1)/(overlap+1);out[pos-overlap+i]=out[pos-overlap+i]*(1-w)+chunk[i]*w}}out.set(chunk,pos)}
   if((mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin')||mode==='worldconnected'||mode==='worldbalanced'||mode==='worldfull'||mode==='world'||k%8===0){progress(k+1,notes.length);await new Promise(r=>setTimeout(r,0))}
- }if((mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin'))utauPhraseLowCut(out,rate);
+ }if(mode==='recordedphrase'||(mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin'))utauPhraseLowCut(out,rate);
  return {samples:out,start,rate,weakConsonants:[...weakConsonants]};
 }
 function utauControls(p){
@@ -1464,7 +1484,7 @@ function utauControls(p){
  async function refreshInfo(){try{let bank=pick.value?await utauLoad(pick.value):null;info.textContent=bank?bank.name+' / CV '+Object.keys(bank.entries||{}).length+' / VCV '+Object.keys(bank.vcv||{}).length+' / 特殊 '+Object.keys(bank.extras||{}).length:'日本語UTAU音源のZIPを登録してください。'}catch(e){info.textContent=e.message}}
  async function refresh(){try{let keys=await utauKeys();pick.replaceChildren();pick.append(node('option','','音源を選択'));pick.options[0].value='';for(let key of keys){let o=node('option','',key);o.value=key;pick.append(o)}pick.value=keys.includes(utauSelected())?utauSelected():keys[0]||'';utauSet(pick.value);await refreshInfo()}catch(e){info.textContent=e.message}}
  file.onchange=async()=>{let f=file.files?.[0];file.value='';if(f){await utauImport(f);await refresh()}};
- row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pick),node('div','hint','歌声合成：原音周期合成（統一方式）。旧発音方式・補助音設定は廃止しました。変更は新しく生成する歌声に適用されます。'),info,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 250MB、8音源まで。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
+ row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pick),node('div','hint','歌声合成：原音子音＋連続周期合成（試験版）。旧発音方式・補助音設定は廃止しました。変更は新しく生成する歌声に適用されます。'),info,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 250MB、8音源まで。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
 }
 
 async function previewClearJapanese(t,voice,vib,clarity){
