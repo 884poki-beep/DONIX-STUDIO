@@ -286,5 +286,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.13 >/dev/null 2>&1 || gh release create v1.4.13 --title 'DONIX STUDIO 1.4.13' --notes 'UTAU consonant noise control: off, recorded only (default), weak synthetic cue or legacy. Voiced singing and playback improvements retained.' --prerelease
-          gh release upload v1.4.13 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.14 >/dev/null 2>&1 || gh release create v1.4.14 --title 'DONIX STUDIO 1.4.14' --notes 'Experimental quiet singing mode: phase-aligned voiced residual suppression and adaptive high-band attenuation, no artificial consonant cue. Prior modes retained.' --prerelease
+          gh release upload v1.4.14 DONIX-STUDIO.apk --clobber
