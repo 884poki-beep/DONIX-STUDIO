@@ -252,10 +252,12 @@ jobs:
           }
           console.log('128 GM instruments, eight drum kits, two Fender banks and ten additional recorded banks passed SF2 checks');
           NODE
+      - name: Build and smoke-test native WORLD engine (modified BSD)
+        run: bash tools/build_world.sh
       - name: Check license records and new runtime dependencies
         run: |
           set -euo pipefail
-          for file in GeneralUser-GS-LICENSE.txt FreePats-LICENSE.txt Real-Sample-LICENSE.txt Japanese-Voice-LICENSE.txt THIRD_PARTY_LICENSES.txt DONIX-USAGE.txt; do
+          for file in GeneralUser-GS-LICENSE.txt FreePats-LICENSE.txt Real-Sample-LICENSE.txt Japanese-Voice-LICENSE.txt THIRD_PARTY_LICENSES.txt DONIX-USAGE.txt WORLD-LICENSE.txt; do
             test -s "app/src/main/assets/$file"
           done
           cmp THIRD_PARTY_LICENSES.md app/src/main/assets/THIRD_PARTY_LICENSES.txt
@@ -272,8 +274,10 @@ jobs:
           python3 - <<'PY'
           import zipfile
           with zipfile.ZipFile('app/build/outputs/apk/debug/app-debug.apk') as z:
-              for name in ('GeneralUser-GS-LICENSE.txt','FreePats-LICENSE.txt','Real-Sample-LICENSE.txt','Japanese-Voice-LICENSE.txt','THIRD_PARTY_LICENSES.txt','DONIX-USAGE.txt'):
+              for name in ('GeneralUser-GS-LICENSE.txt','FreePats-LICENSE.txt','Real-Sample-LICENSE.txt','Japanese-Voice-LICENSE.txt','THIRD_PARTY_LICENSES.txt','DONIX-USAGE.txt','WORLD-LICENSE.txt'):
                   assert z.getinfo('assets/'+name).file_size > 0, name
+              for abi in ('arm64-v8a','armeabi-v7a','x86_64','x86'):
+                  assert z.getinfo('lib/'+abi+'/libdonix_world.so').file_size > 0, abi
           PY
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -286,5 +290,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.19 >/dev/null 2>&1 || gh release create v1.4.19 --title 'DONIX STUDIO 1.4.19' --notes 'Adjustable localized click suppression on timed k releases, with matching repeated transient detection. Prior voicebank and modes retained.' --prerelease
-          gh release upload v1.4.19 DONIX-STUDIO.apk --clobber
+          gh release view v1.5.0 >/dev/null 2>&1 || gh release create v1.5.0 --title 'DONIX STUDIO 1.5.0' --notes 'Experimental native WORLD vocoder mode, recorded consonants and on-device synthesis, pinned upstream and BSD license. Previous modes retained.' --prerelease
+          gh release upload v1.5.0 DONIX-STUDIO.apk --clobber

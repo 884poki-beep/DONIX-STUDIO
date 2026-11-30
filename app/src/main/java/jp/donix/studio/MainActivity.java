@@ -15,6 +15,13 @@ import java.io.*;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
+    private static final boolean WORLD_AVAILABLE;
+    static {
+        boolean ok=false;
+        try { System.loadLibrary("donix_world"); ok=true; } catch (UnsatisfiedLinkError | SecurityException ignored) {}
+        WORLD_AVAILABLE=ok;
+    }
+    private static native float[] nativeWorld(float[] pcm,int length,double pitch,double vib,double clarity);
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private PermissionRequest mic;
@@ -65,7 +72,7 @@ public class MainActivity extends Activity {
                     try{return new WebResourceResponse(realAsset.endsWith(".json")?"application/json":"text/plain","UTF-8",getAssets().open(realAsset));}
                     catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
                 }
-                if("https".equals(r.getUrl().getScheme())&&"studio.donix.invalid".equals(r.getUrl().getHost())&&realAsset!=null&&java.util.Arrays.asList("Guitar-Nylon.sf2","Real-Kawai.sf2","Real-YamahaGrand.sf2","Real-BassFinger.sf2","Real-BassPick.sf2","Real-Violin.sf2","Real-Strings.sf2","Real-Viola.sf2","Real-Cello.sf2","Real-BlackPearl.sf2","Real-RedZeppelin.sf2","Real-Sample-LICENSE.txt","FreePats-LICENSE.txt","THIRD_PARTY_LICENSES.txt","DONIX-USAGE.txt").contains(realAsset)){
+                if("https".equals(r.getUrl().getScheme())&&"studio.donix.invalid".equals(r.getUrl().getHost())&&realAsset!=null&&java.util.Arrays.asList("Guitar-Nylon.sf2","Real-Kawai.sf2","Real-YamahaGrand.sf2","Real-BassFinger.sf2","Real-BassPick.sf2","Real-Violin.sf2","Real-Strings.sf2","Real-Viola.sf2","Real-Cello.sf2","Real-BlackPearl.sf2","Real-RedZeppelin.sf2","Real-Sample-LICENSE.txt","FreePats-LICENSE.txt","THIRD_PARTY_LICENSES.txt","DONIX-USAGE.txt","WORLD-LICENSE.txt").contains(realAsset)){
                     boolean license=realAsset.endsWith(".txt");
                     try{return new WebResourceResponse(license?"text/plain":"application/octet-stream",license?"UTF-8":null,getAssets().open(realAsset));}
                     catch(IOException e){return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
@@ -100,6 +107,23 @@ public class MainActivity extends Activity {
     }if(code==SAVE){Uri uri=(result==RESULT_OK&&data!=null)?data.getData():null;bridge.complete(uri);}}
     private void result(boolean ok,String message){runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.donixSaveResult("+ok+","+JSONObject.quote(message)+")",null);});}
     public class ExportBridge {
+        @JavascriptInterface public boolean worldAvailable(){return WORLD_AVAILABLE;}
+        @JavascriptInterface public synchronized String worldRender(String data,int length,double pitch,double vib,double clarity){
+            if(!WORLD_AVAILABLE)return "ERROR: native engine not loaded";
+            if(data==null||data.length()>180000||length<1||length>661500||!Double.isFinite(pitch)||pitch<45||pitch>2200||!Double.isFinite(vib)||!Double.isFinite(clarity))return "ERROR: invalid input (one note max 30 seconds)";
+            try{
+                byte[] bytes=Base64.decode(data,Base64.DEFAULT);
+                if(bytes.length%2!=0||bytes.length<2206||bytes.length>132300)return "ERROR: invalid source length";
+                java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                float[] pcm=new float[bytes.length/2];for(int i=0;i<pcm.length;i++)pcm[i]=b.getShort()/32768f;
+                float[] result=nativeWorld(pcm,length,pitch,vib,clarity);
+                if(result==null||result.length!=length)return "ERROR: invalid output";
+                java.nio.ByteBuffer out=java.nio.ByteBuffer.allocate(length*2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                for(float v:result){if(!Float.isFinite(v))return "ERROR: non-finite output";out.putShort((short)Math.round(Math.max(-1f,Math.min(1f,v))*32767f));}
+                return Base64.encodeToString(out.array(),Base64.NO_WRAP);
+            }catch(Exception|LinkageError e){return "ERROR: "+String.valueOf(e.getMessage());}
+        }
+
         private File temp;private OutputStream out;private String name,mime;private boolean pending;
         @JavascriptInterface public synchronized boolean begin(String n,String m){if(pending)return false;clear();try{temp=File.createTempFile("donix-",".tmp",getCacheDir());out=new BufferedOutputStream(new FileOutputStream(temp));name=n;mime=m;return true;}catch(Exception e){clear();return false;}}
         @JavascriptInterface public synchronized boolean append(String data){if(out==null)return false;try{out.write(Base64.decode(data,Base64.DEFAULT));return true;}catch(Exception e){clear();return false;}}

@@ -1,6 +1,6 @@
 # DONIX STUDIO — Third-party notices / 第三者素材
 
-対象: v1.4.10。ビルド設定に基づく一覧。各配布元の現行規約と配布物に付属する原文が優先されます。
+対象: v1.5.0。ビルド設定に基づく一覧。各配布元の現行規約と配布物に付属する原文が優先されます。
 
 ## 内蔵音源（APKに同梱）
 - GeneralUser GS — S. Christian Collins、独自ライセンス。音楽制作・ソフトウェア利用を認める一方、一部サンプルの出所に不確実性がある旨を明記。ビルドで取得する GeneralUser-GS-LICENSE.txt が原文。商用アプリ化前に再検討。
@@ -27,7 +27,8 @@ CC BY 3.0 https://creativecommons.org/licenses/by/3.0/legalcode
 CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/legalcode
 
 ## ソフトウェア
-- Android SDK / WebView、Web Audio API、IndexedDB、DecompressionStream はプラットフォーム機能。UTAU/SF2読み込み・歌声生成はアプリ内のJavaScript実装。現行Gradle構成に追加ランタイム依存なし。
+- WORLD (Masanori Morise), 修正BSDライセンス。録音音声のF0・スペクトル包絡・非周期性分析と合成。固定リビジョン c794856b537758a3d300757db2e5e31685a822c2 をビルド時に取得し、Android NDKでネイティブライブラリにコンパイル。原文 WORLD-LICENSE.txt をAPKに同梱。利用者の音源は同梱せず、端末内で処理。 https://github.com/mmorise/World
+- Android SDK / WebView、Web Audio API、IndexedDB、DecompressionStream はプラットフォーム機能。UTAU/SF2読み込み・歌声生成はアプリ内のJavaScript実装。現行Gradle構成に追加Javaランタイム依存なし。ネイティブWORLDは下記の通り別途同梱。
 - ビルド専用: Gradle、Android Gradle Plugin、JDK、GitHub Actions、Open JTalk、HTS engine/辞書、NumPy、FFmpeg、7-Zip等。これらの実行ファイルをAPKに同梱する構成ではない。ビルド環境側には各ツールのライセンスが適用される。生成音源の権利条件は上記参照。
 - 依存関係チェックは新規のAndroidランタイム依存を検出する保守用チェックであり、完全なライセンス監査ではない。
 
