@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
         try { System.loadLibrary("donix_world"); ok=true; } catch (UnsatisfiedLinkError | SecurityException ignored) {}
         WORLD_AVAILABLE=ok;
     }
-    private static native float[] nativeWorld(float[] pcm,int length,double pitch,double vib,double clarity);
+    private static native float[] nativeWorld(float[] pcm,int length,double pitch,double vib,double clarity,double attackMs);
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private PermissionRequest mic;
@@ -108,7 +108,9 @@ public class MainActivity extends Activity {
     private void result(boolean ok,String message){runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.donixSaveResult("+ok+","+JSONObject.quote(message)+")",null);});}
     public class ExportBridge {
         @JavascriptInterface public boolean worldAvailable(){return WORLD_AVAILABLE;}
-        @JavascriptInterface public synchronized String worldRender(String data,int length,double pitch,double vib,double clarity){
+        @JavascriptInterface public synchronized String worldRender(String data,int length,double pitch,double vib,double clarity){return worldRenderTimed(data,length,pitch,vib,clarity,-1);}
+        @JavascriptInterface public synchronized String worldRenderFull(String data,int length,double pitch,double vib,double clarity,double attackMs){return worldRenderTimed(data,length,pitch,vib,clarity,Math.max(0,Math.min(200,attackMs)));}
+        private String worldRenderTimed(String data,int length,double pitch,double vib,double clarity,double attackMs){
             if(!WORLD_AVAILABLE)return "ERROR: native engine not loaded";
             if(data==null||data.length()>180000||length<1||length>661500||!Double.isFinite(pitch)||pitch<45||pitch>2200||!Double.isFinite(vib)||!Double.isFinite(clarity))return "ERROR: invalid input (one note max 30 seconds)";
             try{
@@ -116,7 +118,7 @@ public class MainActivity extends Activity {
                 if(bytes.length%2!=0||bytes.length<2206||bytes.length>132300)return "ERROR: invalid source length";
                 java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
                 float[] pcm=new float[bytes.length/2];for(int i=0;i<pcm.length;i++)pcm[i]=b.getShort()/32768f;
-                float[] result=nativeWorld(pcm,length,pitch,vib,clarity);
+                float[] result=nativeWorld(pcm,length,pitch,vib,clarity,attackMs);
                 if(result==null||result.length!=length)return "ERROR: invalid output";
                 java.nio.ByteBuffer out=java.nio.ByteBuffer.allocate(length*2).order(java.nio.ByteOrder.LITTLE_ENDIAN);
                 for(float v:result){if(!Float.isFinite(v))return "ERROR: non-finite output";out.putShort((short)Math.round(Math.max(-1f,Math.min(1f,v))*32767f));}
