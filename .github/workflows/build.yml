@@ -286,5 +286,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk DONIX-STUDIO.apk
-          gh release view v1.4.15 >/dev/null 2>&1 || gh release create v1.4.15 --title 'DONIX STUDIO 1.4.15' --notes 'Natural recorded plosive detection with short-window periodicity checks, quiet vowel processing and alternative recorded aliases. No artificial cue in the new mode.' --prerelease
-          gh release upload v1.4.15 DONIX-STUDIO.apk --clobber
+          gh release view v1.4.16 >/dev/null 2>&1 || gh release create v1.4.16 --title 'DONIX STUDIO 1.4.16' --notes 'Experimental consistent recorded k consonants independent of pitch, native duration and level matching, no random noise, missing recorded cue warning. Previous modes retained.' --prerelease
+          gh release upload v1.4.16 DONIX-STUDIO.apk --clobber
