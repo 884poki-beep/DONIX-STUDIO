@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.3</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.4</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -1531,9 +1531,19 @@ function utauHumanNote(chunk,rate,f,entry,h,k,pre,phraseEnd){
  let amount=strength*h.expression/100;for(let i=Math.ceil(attack);i<out.length;i++){let u=clamp((i-attack)/Math.max(1,out.length-attack),0,1),gate=clamp((i-attack)/(rate*.025),0,1);out[i]*=1+amount*gate*(e*.13*Math.sin(Math.PI*u)+a*.09*Math.sin(phase)-(phraseEnd?.28:.07)*u**3)}
  return out;
 }
+function utauClearSettings(){let d={clarity:0,consonant:0,vowel:0};try{let x=JSON.parse(localStorage.getItem('donixUtauClearVoice'))||{};for(let k of Object.keys(d))if(Number.isFinite(x[k]))d[k]=clamp(x[k],0,100)}catch(e){}return d}
+function utauClearPanel(p){let h=utauClearSettings(),box=node('div','proPanel'),controls=[],save=()=>{try{localStorage.setItem('donixUtauClearVoice',JSON.stringify(h))}catch(e){libError(e)}};box.append(node('strong','','UTAU CLEAR VOICE'));for(let [k,label] of [['clarity','発音の明瞭度'],['consonant','子音の強調'],['vowel','母音の明瞭度']]){let value=node('span','',h[k]+'%'),slider=range(h[k],0,100,1,v=>{h[k]=Number(v);value.textContent=v+'%';save()});controls.push({k,value,slider});let line=node('div');line.append(field(label,slider),value);box.append(line)}function preset(a,b,c){Object.assign(h,{clarity:a,consonant:b,vowel:c});for(let {k,value,slider} of controls){slider.value=h[k];value.textContent=h[k]+'%'}save()}box.append(btn('おすすめ設定',()=>preset(30,20,15)),btn('従来の歌声に戻す',()=>preset(0,0,0)),node('div','hint','全て0%で従来の歌声。新規生成・試聴に適用。強調しすぎるとノイズが目立つ場合があります。'));p.append(box)}
+function utauClearNote(x,rate,entry,phone,h,pre=0){
+ if(!h.clarity&&!h.consonant&&!h.vowel)return x;
+ let a=h.clarity/100,b=h.consonant/100,c=h.vowel/100;
+ let onset=Math.min(x.length*.58,Math.max(pre,rate*clamp((entry.otoPreMs||0)+22,25,150)/1000)),hasC=!!phone&&phone!=='n',sensitive=/^[hfsktp]/.test(phone||'');
+ let lo=0,hi=0,energy=0,alpha=1-Math.exp(-2*Math.PI*900/rate),beta=1-Math.exp(-2*Math.PI*3500/rate);
+ for(let i=0;i<x.length;i++){let v=x[i];lo+=alpha*(v-lo);hi+=beta*(v-hi);energy+=.015*(v*v-energy);let edge=clamp(i/(rate*.008),0,1)*clamp((x.length-1-i)/(rate*.012),0,1),attack=hasC?1-clamp((i-onset)/(rate*.025),0,1):0,body=1-attack;let gate=clamp(Math.sqrt(energy)/.035,0,1);let mid=hi-lo;let delta=edge*gate*(mid*(.16*a+.22*c*body+.13*b*attack)+v*attack*b*(sensitive?.045:.12));let room=Math.max(0,1-Math.abs(v));x[i]=v+clamp(delta,-room,room)}
+ return x;
+}
 async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voiceId=utauSelected()){
  if(!notes.length||notes.length!==units.length)throw Error('歌詞を割り当ててください。');
- let human=utauHumanSettings(),bank=await utauLoad(voiceId),start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;
+ let clearVoice=utauClearSettings(),human=utauHumanSettings(),bank=await utauLoad(voiceId),start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;
  if(duration<=0||duration>VOCAL_SYNTH_LIMIT)throw Error('歌声生成は1回240秒までです。');
  let rate=UTAU_RATE,out=new Float32Array(Math.ceil(duration*rate)),prev='a',context='-',missing=new Set(),plan=[],mode=utauMode(),cueMode=utauCueMode(),recorded=new Map(),weakConsonants=new Set(),clickSetting=utauClickSetting(),clickAmount=clickSetting==='strong'?.85:clickSetting==='normal'?.65:0,clickTemplates=[];
  for(let k=0;k<units.length;k++){
@@ -1558,6 +1568,7 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
  let pre=Math.min(pos,desired,Math.floor(len*.45),room);
  let chunk=utauRecordedPhrase(entry,f,len+pre,vib,n.velocity,phone||'');
  if(human.style!=='standard'&&human.human){let phraseEnd=k===notes.length-1||notes[k+1].beat>n.beat+n.length+.025;chunk=utauHumanNote(chunk,rate,f,entry,human,k,pre,phraseEnd);}
+ utauClearNote(chunk,rate,entry,phone,clearVoice,pre);
  let at=pos-pre,fade=Math.min(pre,Math.round(rate*.012));
  for(let i=0;i<chunk.length&&at+i<out.length;i++){let w=i<fade?.5-.5*Math.cos(Math.PI*(i+1)/fade):1;out[at+i]=out[at+i]*(1-w)+chunk[i]*w;}}else if(mode==='periodicclear'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicClear(entry,f,len,vib,n.velocity,phone||'',clarity);out.set(chunk,pos);}else if(mode==='periodic'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicNote(entry,f,len,vib,n.velocity,phone||'');out.set(chunk,pos);}else if(mode==='worldjoin'&&entry&&!entry.raw&&len>0){
  let contiguous=k>0&&plan[k-1].entry&&!plan[k-1].entry.raw&&Math.abs(n.beat-notes[k-1].beat-notes[k-1].length)<.002;
@@ -1617,6 +1628,7 @@ function drawVocalSynth(root,t){
  let p=featureSection(root,'DONIX VOCAL SYNTH / 日本語歌声合成','UTAU単独音・連続音・対応エクストラを使う試験版です。明瞭＋ノイズ低減は読み上げ音を再生せず、録音波形の周期を整え、雑音を低減しながら子音と母音のつながりを改善します。従来方式も選択できます。指定したエクストラはそのまま再生します。歌詞とMIDIから歌声を生成します。旧方式も比較用に残しています。');
  utauControls(p);
  utauHumanPanel(p);
+ utauClearPanel(p);
  if(!t||t.type!=='midi'){p.append(node('div','hint','単音のMIDIメロディを選択してください。'),btn('＋ 歌声用MIDIトラック',()=>{if(!libCanNavigate())return;let tr=createTrack('midi','Vocal Melody');if(tr){draw();mrOpen(tr)}},'primary'));return}
  let input=node('textarea','vocalSynthLyrics'),summary=node('div','hint'),preview=node('div','vocalSynthPreview'),voice=select([['utau','UTAU / 録音音源（推奨）'],['clear','旧・日本語読み上げ音声'],['female','旧・女性風'],['male','旧・男性風'],['boy','旧・少年風'],['robot','旧・ロボット風'],['whisper','旧・息声風']],'utau',()=>{}),vib=number(15,0,100,5,()=>{}),clarity=number(75,0,100,5,()=>{}),mute=node('input');mute.type='checkbox';mute.checked=true;
  let notes;try{notes=synthMelody(t,project.bars)}catch(e){p.append(node('div','hint',e.message),btn('MIDIエディターを開く',()=>mrOpen(t),'primary'));return}
