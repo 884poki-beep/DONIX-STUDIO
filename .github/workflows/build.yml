@@ -84,15 +84,27 @@ jobs:
           test -s "$assets/GeneralUser-GS-LICENSE.txt"
           echo "GeneralUser GS upstream revision: $revision"
           sha256sum "$assets/GeneralUser-GS.sf2"
+      - name: Restore Fender guitar cache
+        id: fender_guitar
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/src/main/assets/Fender-Clean.sf2
+            app/src/main/assets/Fender-Jazz.sf2
+            app/src/main/assets/FreePats-LICENSE.txt
+          key: donix-fender-cc0-20260807-v1
       - name: Bundle FreePats Fender guitar samples (CC0)
+        if: steps.fender_guitar.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           assets=app/src/main/assets
           work=$(mktemp -d)
           command -v 7z >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y p7zip-full; }
-          curl --fail --location --retry 3 "https://github.com/freepats/electric-guitar-FSBS-clean/releases/download/2026-08-07/EGuitarFSBS-clean-bridge-small-SF2-20260807.7z" -o "$work/clean.7z"
-          curl --fail --location --retry 3 "https://github.com/freepats/electric-guitar-FSBS-jazz/releases/download/2026-08-07/EGuitarFSBS-jazz-bridge-small-SF2-20260807.7z" -o "$work/jazz.7z"
+          gh release download 2026-08-07 --repo freepats/electric-guitar-FSBS-clean --pattern 'EGuitarFSBS-clean-bridge-small-SF2-20260807.7z' --output "$work/clean.7z" || curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/freepats/electric-guitar-FSBS-clean/releases/download/2026-08-07/EGuitarFSBS-clean-bridge-small-SF2-20260807.7z?fresh=$(date +%s)" -o "$work/clean.7z"
+          gh release download 2026-08-07 --repo freepats/electric-guitar-FSBS-jazz --pattern 'EGuitarFSBS-jazz-bridge-small-SF2-20260807.7z' --output "$work/jazz.7z" || curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 "https://github.com/freepats/electric-guitar-FSBS-jazz/releases/download/2026-08-07/EGuitarFSBS-jazz-bridge-small-SF2-20260807.7z?fresh=$(date +%s)" -o "$work/jazz.7z"
           7z x -y "$work/clean.7z" -o"$work/clean" >/dev/null
           7z x -y "$work/jazz.7z" -o"$work/jazz" >/dev/null
           clean=$(find "$work/clean" -type f -iname '*.sf2' -print -quit)
