@@ -59,6 +59,17 @@ std::vector<float> render(const std::vector<double>& x,int length,double pitch,d
   if(full){double ms=t*1000.0;double pos=ms<mappedAttack&&mappedAttack>0?ms*attack/mappedAttack:attack+(sourceEnd-attack)*limit((ms-mappedAttack)/std::max(1.0,dur-mappedAttack),0,1);source=static_cast<int>(limit(std::round(pos/frame),0,frames-1));if(ms>=mappedAttack&&f0[source]<=0){auto it=std::lower_bound(good.begin(),good.end(),source);source=it==good.end()?good.back():*it;}}
   double mod=std::sin(2*pi*5.4*t)*.018*limit(vib/100,0,1)*limit((t-.12)*5,0,1);
   target[i]=(full&&f0[source]<=0)?0.0:pitch*(1+mod);ss[i]=sp[source];aa[i]=av[source];
+  // Keep unvoiced consonants intact; reduce aperiodicity only in voiced frames.
+  if(full&&!stable&&target[i]>0){
+   if(smoothAp.empty())smoothAp.assign(nf,std::vector<double>(bins));
+   double blend=limit((t*1000.0-mappedAttack+15.0)/35.0,0,1);
+   for(int k=0;k<bins;k++){
+    double hz=k*static_cast<double>(fs)/fft;
+    double cap=.16+.24*limit(hz/6500.0,0,1);
+    smoothAp[i][k]=(1-blend)*ap[source][k]+blend*std::min(ap[source][k],cap);
+   }
+   aa[i]=smoothAp[i].data();
+  }
   if(stable){double ms=t*1000.0;double p=ms<mappedAttack&&mappedAttack>0?ms*attack/mappedAttack:attack+(sourceEnd-attack)*limit((ms-mappedAttack)/std::max(1.0,dur-mappedAttack),0,1);double q=limit(p/frame,0,frames-1);int lo=static_cast<int>(q),hi=std::min(frames-1,lo+1);double w=q-lo;target[i]=(f0[w<.5?lo:hi]>0)?pitch*(1+mod):0.0;for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-w)*std::log(spec[lo][k])+w*std::log(spec[hi][k]));smoothAp[i][k]=(1-w)*ap[lo][k]+w*ap[hi][k];}if(cleanVowel&&ms>=mappedAttack){double blend=limit((ms-mappedAttack)/20.0,0,1);auto it=std::lower_bound(good.begin(),good.end(),static_cast<int>(std::round(q)));int v=it==good.end()?good.back():*it;if(it!=good.begin()&&it!=good.end()&&q-*(it-1)<*it-q)v=*(it-1);target[i]=pitch*(1+mod);for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-blend)*std::log(smoothSp[i][k])+blend*std::log(spec[v][k]));double hz=k*static_cast<double>(fs)/fft;double cap=.12+.78*limit((hz-500)/3500,0,1);smoothAp[i][k]=(1-blend)*smoothAp[i][k]+blend*std::min(ap[v][k],cap);}}ss[i]=smoothSp[i].data();aa[i]=smoothAp[i].data();}
  }
  Synthesis(target.data(),nf,ss.data(),aa.data(),fft,frame,fs,ny,audio.data());
