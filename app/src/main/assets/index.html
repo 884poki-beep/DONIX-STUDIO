@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.8.9</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.0</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -780,35 +780,35 @@ async function renderClearJapanese(notes,units,sec,bars,vib,clarity,progress=()=
 }
 
 /* Offline UTAU CV voicebank: read ZIP in memory, never extract or execute files. */
-const UTAU_MAX_ZIP=250*1024*1024, UTAU_MAX_EXPANDED=400*1024*1024, UTAU_RATE=22050;
+const UTAU_MAX_ZIP=1024*1024*1024, UTAU_MAX_EXPANDED=2048*1024*1024, UTAU_RATE=22050;
 let utauBankCache=null,utauChoice='';
 function utauNormPath(p){return p.replace(/\\/g,'/').replace(/^\.\//,'').normalize('NFC')}
 function utauText(bytes,utf=false){if(utf)return new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'');if(bytes[0]===255&&bytes[1]===254)return new TextDecoder('utf-16le').decode(bytes).replace(/^\uFEFF/,'');try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,'')}catch(e){return new TextDecoder('shift_jis').decode(bytes)}}
-function utauZip(ab){
- const d=new DataView(ab),b=new Uint8Array(ab),n=b.length;if(n<22||n>UTAU_MAX_ZIP)throw Error('ZIPは250MBまでです。');
- let u16=i=>d.getUint16(i,true),u32=i=>d.getUint32(i,true),end=-1;
- for(let i=n-22;i>=Math.max(0,n-65557);i--)if(u32(i)===0x06054b50&&i+22+u16(i+20)===n){end=i;break}
+async function utauZip(file){
+ const n=file.size;if(n<22||n>UTAU_MAX_ZIP)throw Error('ZIPは1GBまでです。');
+ let tailStart=Math.max(0,n-65557),tail=new DataView(await file.slice(tailStart).arrayBuffer()),end=-1;
+ for(let i=tail.byteLength-22;i>=0;i--)if(tail.getUint32(i,true)===0x06054b50&&i+22+tail.getUint16(i+20,true)===tail.byteLength){end=i;break}
  if(end<0)throw Error('ZIP形式ではありません。');
- const count=u16(end+10),size=u32(end+12),offset=u32(end+16);
- if(u16(end+4)||u16(end+6)||u16(end+8)!==count||count>16000||offset+size>end)throw Error('分割ZIP・ZIP64は未対応です。');
- let p=offset,files=new Map(),total=0;
+ const count=tail.getUint16(end+10,true),size=tail.getUint32(end+12,true),offset=tail.getUint32(end+16,true);
+ if(tail.getUint16(end+4,true)||tail.getUint16(end+6,true)||tail.getUint16(end+8,true)!==count||count>16000||size>32*1024*1024||offset+size>tailStart+end)throw Error('分割ZIP・ZIP64は未対応です。');
+ const b=new Uint8Array(await file.slice(offset,offset+size).arrayBuffer()),d=new DataView(b.buffer),u16=i=>d.getUint16(i,true),u32=i=>d.getUint32(i,true);let p=0,files=new Map(),total=0;
  for(let i=0;i<count;i++){
-  if(p+46>offset+size||u32(p)!==0x02014b50)throw Error('ZIP目録が壊れています。');
+  if(p+46>size||u32(p)!==0x02014b50)throw Error('ZIP目録が壊れています。');
   let flags=u16(p+8),method=u16(p+10),packed=u32(p+20),raw=u32(p+24),nl=u16(p+28),ex=u16(p+30),co=u16(p+32),at=u32(p+42),next=p+46+nl+ex+co;
-  if(next>offset+size||!nl)throw Error('ZIP目録が壊れています。');
+  if(next>size||!nl)throw Error('ZIP目録が壊れています。');
   let name=utauNormPath(utauText(b.subarray(p+46,p+46+nl),!!(flags&2048)));
   if(/(?:^|\/)\.\.(?:\/|$)|^[\/]|^[A-Za-z]:/.test(name))throw Error('安全でないZIP内パスです。');
-  if(/(?:^|\/)oto\.ini$|\.wav$/i.test(name)&&!name.startsWith('__MACOSX/')){
-   if(flags&1||![0,8].includes(method)||raw>16*1024*1024||at+30>offset||u32(at)!==0x04034b50)throw Error('暗号化ZIPまたは未対応の圧縮形式です。');
-   let start=at+30+u16(at+26)+u16(at+28);if(start+packed>offset)throw Error('ZIPデータが壊れています。');
-   total+=raw;if(total>UTAU_MAX_EXPANDED)throw Error('展開後の音源は400MBまでです。');
+  if(/(?:^|\/)oto\.ini$|character\.txt$|\.(?:wav|frq|png|jpe?g|bmp|webp)$/i.test(name)&&!name.startsWith('__MACOSX/')){
+   if(flags&1||![0,8].includes(method)||raw>16*1024*1024||at+30>offset)throw Error('暗号化ZIPまたは未対応の圧縮形式です。');
+   let local=new DataView(await file.slice(at,at+30).arrayBuffer());if(local.getUint32(0,true)!==0x04034b50)throw Error('ZIPヘッダー不正');let start=at+30+local.getUint16(26,true)+local.getUint16(28,true);if(start+packed>offset)throw Error('ZIPデータが壊れています。');
+   total+=raw;if(total>UTAU_MAX_EXPANDED)throw Error('展開後の音源は2GBまでです。');
    if(!files.has(name.toLowerCase()))files.set(name.toLowerCase(),{name,method,raw,packed,start});
   }p=next;
  }
  async function read(e){
-  if(e.method===0){if(e.raw!==e.packed)throw Error('ZIPサイズ不一致');return b.slice(e.start,e.start+e.raw)}
+  if(e.method===0){if(e.raw!==e.packed)throw Error('ZIPサイズ不一致');return new Uint8Array(await file.slice(e.start,e.start+e.raw).arrayBuffer())}
   if(typeof DecompressionStream==='undefined')throw Error('Android System WebViewを更新してください。');
-  let stream;try{stream=new Blob([b.subarray(e.start,e.start+e.packed)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))}catch(err){throw Error('このWebViewではZIP展開に対応していません。WebViewを更新してください。')}
+  let stream;try{stream=file.slice(e.start,e.start+e.packed).stream().pipeThrough(new DecompressionStream('deflate-raw'))}catch(err){throw Error('このWebViewではZIP展開に対応していません。WebViewを更新してください。')}
   let reader=stream.getReader(),out=new Uint8Array(e.raw),at=0;
   try{for(;;){let x=await reader.read();if(x.done)break;if(at+x.value.length>out.length){await reader.cancel();throw Error('ZIP展開サイズ超過');}out.set(x.value,at);at+=x.value.length}}finally{reader.releaseLock()}
   if(at!==e.raw)throw Error('ZIP展開サイズ不一致');return out;
@@ -1246,7 +1246,7 @@ function utauRenderTimedK(entry,f,len,vib,velocity,clarity,phone,cue,smoothJoin=
 }
 
 async function utauBuild(file,progress=()=>{}){
- const zip=utauZip(await file.arrayBuffer()),otos=[...zip.files.values()].filter(e=>/(?:^|\/)oto\.ini$/i.test(e.name)),entries=Object.create(null),vcv=Object.create(null),extras=Object.create(null),bad=[],groups=new Map();
+ const zip=await utauZip(file),otos=[...zip.files.values()].filter(e=>/(?:^|\/)oto\.ini$/i.test(e.name)),entries=Object.create(null),vcv=Object.create(null),extras=Object.create(null),bad=[],groups=new Map();
  if(!otos.length)throw Error('ZIP内にoto.iniがありません。');
  for(let oto of otos){let prefix=oto.name.slice(0,oto.name.lastIndexOf('/')+1);for(let row of utauOto(utauText(await zip.read(oto)))){let key=utauNormPath(prefix+row.name).toLowerCase();if(!zip.files.has(key))continue;
  // CV banks often also contain "- あ" aliases. Keep them as start aliases.
@@ -1280,9 +1280,9 @@ async function utauKeys(){let db=await libDB();return libRequest(db.transaction(
 async function utauLoad(id){if(!id)throw Error('UTAU音源を登録・選択してください。');if(utauBankCache?.id===id)return utauBankCache;let db=await libDB(),bank=await libRequest(db.transaction('utaubanks').objectStore('utaubanks').get(id));if(!bank)throw Error('登録音源が見つかりません。再登録してください。');utauBankCache=bank;return bank}
 async function utauImport(file){
  if(!file||!libCanNavigate())return;
- if(file.size>UTAU_MAX_ZIP){alert('ZIPは250MBまでです。');return}
+ if(file.size>UTAU_MAX_ZIP){alert('ZIPは1GBまでです。');return}
  if(!confirm('音源の利用規約で、このアプリへの取り込みと楽曲への利用が許可されていることを確認しましたか？ 音源は端末内に保存され、外部送信されません。著作者表示・加工・再配布・商用利用は各配布元の条件に従ってください。'))return;
- stop(false);libWait(true,'UTAU音源を解析中…');
+ stop(false);utauBankCache=null;libWait(true,'UTAU音源を解析中…');
  try{let bank=await utauBuild(file,n=>libWait(true,'UTAU音源を解析中… '+n+' WAV'));let keys=await utauKeys();if(keys.includes(bank.name)&&!confirm('同名の音源を置き換えますか？'))return;bank.id=bank.name;if(bank.characterArt&&!utauArt(bank.id).image){try{utauArtSave(bank.id,bank.characterArt)}catch(e){}}delete bank.characterArt;let db=await libDB(),tx=db.transaction('utaubanks','readwrite'),done=libDone(tx);tx.objectStore('utaubanks').put(bank);await done;utauBankCache=bank;utauSet(bank.id);status(bank.name+' / '+bank.count+'音を登録しました。');return bank}catch(e){libError(e)}finally{libWait(false)}
 }
 async function utauDelete(id){if(!id||!libCanNavigate()||!confirm('登録した歌声音源を解除しますか？ 生成済みの音声トラックは残ります。'))return false;let db=await libDB(),tx=db.transaction('utaubanks','readwrite'),done=libDone(tx);tx.objectStore('utaubanks').delete(id);await done;if(utauBankCache?.id===id)utauBankCache=null;if(utauSelected()===id)utauSet('');return true}
@@ -1578,7 +1578,7 @@ function utauControls(p){
  async function refreshInfo(){showArt();try{let bank=pick.value?await utauLoad(pick.value):null;info.textContent=bank?bank.name+' / CV '+Object.keys(bank.entries||{}).length+' / VCV '+Object.keys(bank.vcv||{}).length+' / 特殊 '+Object.keys(bank.extras||{}).length:'日本語UTAU音源のZIPを登録してください。'}catch(e){info.textContent=e.message}}
  async function refresh(){try{let keys=await utauKeys();pick.replaceChildren();pick.append(node('option','','音源を選択'));pick.options[0].value='';for(let key of keys){let o=node('option','',key);o.value=key;pick.append(o)}pick.value=keys.includes(utauSelected())?utauSelected():keys[0]||'';utauSet(pick.value);await refreshInfo()}catch(e){info.textContent=e.message}}
  file.onchange=async()=>{let f=file.files?.[0];file.value='';if(f){await utauImport(f);await refresh()}};
- row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pickerButton),node('div','hint','歌声合成：原音子音＋連続周期合成（試験版）。旧発音方式・補助音設定は廃止しました。変更は新しく生成する歌声に適用されます。'),info,art,btn('キャラクター画像検索',()=>{if(!pick.value)return alert('音源を選択してください。');let q=prompt('検索するキャラクター名',pick.value);if(q)window.DonixNative.searchCharacter(q)}),btn('画像を登録・変更',()=>{if(pick.value)imageFile.click();else alert('音源を選択してください。')}),btn('画像の出典を編集',()=>{if(!pick.value)return;let a=utauArt(pick.value),v=prompt('画像の出典・作者名',a.source||'');if(v!==null){try{utauArtSave(pick.value,{...a,source:v});showArt()}catch(e){libError(e)}}}),btn('画像を削除',()=>{if(pick.value&&confirm('キャラクター画像を削除しますか？')){localStorage.removeItem(utauArtKey(pick.value));showArt()}}),imageFile,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 250MB／音源ごと。登録数の固定上限なし（端末の保存容量に依存）。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
+ row.append(node('strong','','UTAU / 録音歌声音源（試験版）'),field('登録音源',pickerButton),node('div','hint','歌声合成：原音子音＋連続周期合成（試験版）。旧発音方式・補助音設定は廃止しました。変更は新しく生成する歌声に適用されます。'),info,art,btn('キャラクター画像検索',()=>{if(!pick.value)return alert('音源を選択してください。');let q=prompt('検索するキャラクター名',pick.value);if(q)window.DonixNative.searchCharacter(q)}),btn('画像を登録・変更',()=>{if(pick.value)imageFile.click();else alert('音源を選択してください。')}),btn('画像の出典を編集',()=>{if(!pick.value)return;let a=utauArt(pick.value),v=prompt('画像の出典・作者名',a.source||'');if(v!==null){try{utauArtSave(pick.value,{...a,source:v});showArt()}catch(e){libError(e)}}}),btn('画像を削除',()=>{if(pick.value&&confirm('キャラクター画像を削除しますか？')){localStorage.removeItem(utauArtKey(pick.value));showArt()}}),imageFile,btn('＋ UTAU音源 ZIPを登録',()=>{if(libCanNavigate())file.click()},'primary'),btn('権利情報・クレジット編集',()=>editUtauCredit(pick.value,()=>drawEditor())),btn('登録音源を解除',async()=>{try{if(await utauDelete(pick.value))await refresh()}catch(e){libError(e)}}),file,node('div','hint','日本語CV・VCV・対応エクストラ（WAV＋oto.ini）。ZIP 1GB／音源ごと（解析済み180MBまで）。登録数の固定上限なし（端末の保存容量に依存）。歌詞に [息1] [息2] [息3] [巻] [xか] [ab -] 等を入力すると1音符に特殊発音を割り当てます。CVVC・複数音階は未対応。音源は同梱せず、利用規約に従ってください。'));p.append(row);refresh();
 }
 
 async function previewClearJapanese(t,voice,vib,clarity){
