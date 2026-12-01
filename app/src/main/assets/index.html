@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.2</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.3</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -809,9 +809,19 @@ async function utauZip(file,progress=()=>{}){
   }p=next;
   if(i%128===0){progress('ZIP目録 '+(i+1)+' / '+count);await new Promise(r=>setTimeout(r,0))}
  }
+ // Keep a bounded archive window to avoid reopening the Android document for every WAV/FRQ.
+ let windows=[],windowBytes=0;
+ async function cachedSlice(start,end){
+  let hit=windows.findIndex(w=>start>=w.start&&end<=w.end);
+  if(hit>=0){let w=windows.splice(hit,1)[0];windows.push(w);return w.data.slice(start-w.start,end-w.start)}
+  let base=Math.floor(start/(4*1024*1024))*(4*1024*1024),limit=Math.min(offset,Math.max(end,base+8*1024*1024));
+  if(limit-base>24*1024*1024)return utauReadSlice(file,start,end);
+  while(windows.length&&windowBytes+limit-base>48*1024*1024){windowBytes-=windows.shift().data.byteLength}
+  let data=await utauReadSlice(file,base,limit);windows.push({start:base,end:limit,data});windowBytes+=data.byteLength;return data.slice(start-base,end-base)
+ }
  async function read(e){
-  let prefix=await utauReadSlice(file,e.at,Math.min(offset,e.at+30+e.packed+65536)),local=new DataView(prefix);if(local.getUint32(0,true)!==0x04034b50)throw Error('ZIPヘッダー不正');let start=e.at+30+local.getUint16(26,true)+local.getUint16(28,true);if(start+e.packed>offset)throw Error('ZIPデータが壊れています。');
-  let relative=start-e.at,packed=relative+e.packed<=prefix.byteLength?prefix.slice(relative,relative+e.packed):await utauReadSlice(file,start,start+e.packed);
+  let prefix=await cachedSlice(e.at,Math.min(offset,e.at+30+e.packed+65536)),local=new DataView(prefix);if(local.getUint32(0,true)!==0x04034b50)throw Error('ZIPヘッダー不正');let start=e.at+30+local.getUint16(26,true)+local.getUint16(28,true);if(start+e.packed>offset)throw Error('ZIPデータが壊れています。');
+  let relative=start-e.at,packed=relative+e.packed<=prefix.byteLength?prefix.slice(relative,relative+e.packed):await cachedSlice(start,start+e.packed);
   if(e.method===0){if(e.raw!==e.packed)throw Error('ZIPサイズ不一致');return new Uint8Array(packed)}
   if(typeof DecompressionStream==='undefined')throw Error('Android System WebViewを更新してください。');
   let stream;try{stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'))}catch(err){throw Error('このWebViewではZIP展開に対応していません。WebViewを更新してください。')}
@@ -1258,8 +1268,8 @@ async function utauBuild(file,progress=()=>{}){
  // CV banks often also contain "- あ" aliases. Keep them as start aliases.
  let rows=groups.get(key)||[];rows.push(row);groups.set(key,rows)}}
  if(groups.size>5000)throw Error('WAVの数が多すぎます。音源を分けてください。');
- let c=audio(),seen=0,used=0;
- for(let [key,rows] of groups){let pending=rows.filter(r=>!(r.kind==='vcv'?vcv:r.kind==='extra'?extras:entries)[r.alias]);if(!pending.length)continue;seen++;progress('WAV '+seen+' / '+groups.size);await new Promise(r=>setTimeout(r,0));
+ let c=audio(),seen=0,used=0,processed=0;
+ for(let [key,rows] of groups){let pending=rows.filter(r=>!(r.kind==='vcv'?vcv:r.kind==='extra'?extras:entries)[r.alias]);seen++;if(!pending.length)continue;processed++;progress('WAV '+seen+' / '+groups.size);if(processed%4===1)await new Promise(r=>setTimeout(r,0));
  try{let bytes=await zip.read(zip.files.get(key)),b=await c.decodeAudioData(bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));if(b.duration>30)throw Error('WAVが長すぎます');let pcm=b.getChannelData(0).slice();if(b.numberOfChannels>1){let r=b.getChannelData(1);for(let i=0;i<pcm.length;i++)pcm[i]=(pcm[i]+r[i])*.5}pcm=utauDownsample(pcm,b.sampleRate);
  let frqHz=0;try{let frq=zip.files.get(key.replace(/\.wav$/i,'_wav.frq'))||zip.files.get(key.replace(/\.wav$/i,'.frq'));if(frq){let fb=await zip.read(frq),dv=new DataView(fb.buffer,fb.byteOffset,fb.byteLength);if(fb.length>=40&&String.fromCharCode(...fb.subarray(0,8))==='FREQ0003'){let hz=dv.getFloat64(12,true);if(Number.isFinite(hz)&&hz>=55&&hz<=1000)frqHz=hz}}}catch(e){}
  for(let row of pending){let dest=row.kind==='vcv'?vcv:row.kind==='extra'?extras:entries;if(dest[row.alias])continue;
