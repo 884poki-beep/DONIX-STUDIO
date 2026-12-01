@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.5</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.6</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -837,7 +837,11 @@ function utauExtraKey(raw){let a=raw.trim().normalize('NFKC').toLowerCase();if(/
 function utauOto(text){
  let out=[];for(let line of text.split(/\r\n|\n|\r/)){let at=line.indexOf('=');if(at<1)continue;let name=line.slice(0,at).trim(),v=line.slice(at+1).split(',');if(v.length<6||!name.toLowerCase().endsWith('.wav'))continue;
  let raw=(v[0]||name.split(/[\\/]/).pop().replace(/\.wav$/i,'')).trim().normalize('NFKC'),n=v.slice(1,6).map(x=>Number(x.trim()));if(n.some(x=>!Number.isFinite(x)))continue;
- let alias=utauAlias(raw),kind='cv',m=raw.match(/^([aiueon-])\s+(.+)$/i),extra=utauExtraKey(raw);
+ // Accept common pitch suffixes (C4, F#3, A♭4) and separated voice labels.
+ let normalized=raw.replace(/(?:[ _-]*[A-Ga-g][#♯b♭]?-?\d{1,2})$/u,'').trim();
+ let alias=utauAlias(normalized),kind='cv',m=normalized.match(/^([aiueon-])\s+(.+)$/i),extra=utauExtraKey(raw);
+ if(!alias&&!m){let q=normalized.match(/^([aiueon-])\s+([^\s_]+)(?:[ _].+)$/i);if(q&&utauAlias(q[2]))m=q;else{let q=normalized.match(/^([^\s_]+)[ _].+$/);if(q)alias=utauAlias(q[1])}}
+ if(m&&!utauAlias(m[2])){let q=m[2].match(/^([^\s_]+)[ _].+$/);if(q&&utauAlias(q[1]))m=[m[0],m[1],q[1]];}
  if(extra){alias=extra;kind='extra'}
  else if(m&&utauAlias(m[2])){alias=m[1].toLowerCase()+' '+utauAlias(m[2]);kind='vcv'}
  if(!alias||alias==='っ'||alias==='ー')continue;out.push({name,alias,kind,offset:n[0],fixed:n[1],cutoff:n[2],pre:n[3],overlap:n[4]})}return out
@@ -1262,9 +1266,9 @@ function utauRenderTimedK(entry,f,len,vib,velocity,clarity,phone,cue,smoothJoin=
 }
 
 async function utauBuild(file,progress=()=>{}){
- const zip=await utauZip(file,progress),otos=[...zip.files.values()].filter(e=>/(?:^|\/)oto\.ini$/i.test(e.name)),entries=Object.create(null),vcv=Object.create(null),extras=Object.create(null),bad=[],groups=new Map();
+ const zip=await utauZip(file,progress),otos=[...zip.files.values()].filter(e=>/(?:^|\/)oto\.ini$/i.test(e.name)),entries=Object.create(null),vcv=Object.create(null),extras=Object.create(null),bad=[],groups=new Map(),parsedRows=0,unmatched=0,readErrors=[];
  if(!otos.length)throw Error('ZIP内にoto.iniがありません。');
- for(let [oi,oto] of otos.entries()){progress('発音設定 '+(oi+1)+' / '+otos.length);let prefix=oto.name.slice(0,oto.name.lastIndexOf('/')+1);for(let row of utauOto(utauText(await zip.read(oto)))){let key=utauNormPath(prefix+row.name).toLowerCase();if(!zip.files.has(key))continue;
+ for(let [oi,oto] of otos.entries()){progress('発音設定 '+(oi+1)+' / '+otos.length);let prefix=oto.name.slice(0,oto.name.lastIndexOf('/')+1);for(let row of utauOto(utauText(await zip.read(oto)))){parsedRows++;let key=utauNormPath(prefix+row.name).toLowerCase();if(!zip.files.has(key)){unmatched++;continue;}
  // CV banks often also contain "- あ" aliases. Keep them as start aliases.
  let rows=groups.get(key)||[];rows.push(row);groups.set(key,rows)}}
  if(groups.size>5000)throw Error('WAVの数が多すぎます。音源を分けてください。');
@@ -1280,14 +1284,14 @@ async function utauBuild(file,progress=()=>{}){
  item=utauPrepare(pcm,UTAU_RATE,{...adjusted,frqHz});if(item&&row.kind==='vcv')item.pre=Math.max(0,Math.min(110,row.pre-cut));
  }
  if(item){used+=item.pcm.byteLength+((item.marks?.length||0)*8);if(used>180*1024*1024)throw Error('音源解析後の容量が180MBを超えます。音源を分けてください。');dest[row.alias]=item}else bad.push(row.alias)
- }}catch(err){if(String(err.message).includes('180MB'))throw err;bad.push(...pending.map(r=>r.alias))}
+ }}catch(err){if(String(err.message).includes('180MB'))throw err;if(readErrors.length<3)readErrors.push(String(err.message||err));bad.push(...pending.map(r=>r.alias))}
  if(seen%4===0){progress('WAV '+seen+' / '+groups.size);await new Promise(r=>setTimeout(r,0))}
  }
  // Provide a deterministic fallback for VCV-only banks.
  let fallback=Object.create(null);for(let [k,v] of Object.entries(vcv)){let unit=k.slice(2);if(!fallback[unit]||k.startsWith('- '))fallback[unit]=v}
  for(let [a,b] of Object.entries({'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','ゃ':'や','ゅ':'ゆ','ょ':'よ','ゎ':'わ','ゐ':'い','ゑ':'え','を':'お'})){if(!entries[a]&&entries[b])entries[a]=entries[b];if(!fallback[a]&&fallback[b])fallback[a]=fallback[b]}
  let missing=[...'あいうえお'].filter(k=>!entries[k]&&!fallback[k]),count=new Set([...Object.keys(entries),...Object.keys(fallback)]).size;
- if((missing.length||count<20)&&!Object.keys(extras).length)throw Error('使用できる音源が不足しています。母音不足：'+missing.join('・')+' / '+count+'音。');
+ if((missing.length||count<20)&&!Object.keys(extras).length)throw Error('使用できる音源が不足しています。母音不足：'+missing.join('・')+' / '+count+'音。 oto.ini '+otos.length+'件、認識した発音 '+parsedRows+'件、対応WAV '+groups.size+'件、パス不一致 '+unmatched+'件。'+(readErrors.length?' 読み込みエラー：'+readErrors.join(' / '):''));
  let characterArt=null;try{let meta=[...zip.files.values()].find(e=>/(?:^|\/)character\.txt$/i.test(e.name));if(meta){let m=utauText(await zip.read(meta)).match(/^image\s*=\s*(.+)$/im);if(m){let key=utauNormPath(meta.name.slice(0,meta.name.lastIndexOf('/')+1)+m[1].trim()).toLowerCase(),e=zip.files.get(key);if(e&&/\.(png|jpe?g|bmp|webp)$/i.test(key)){characterArt={image:await utauArtImage(new Blob([await zip.read(e)])),source:'音源同梱 character.txt: '+m[1].trim()}}}}}catch(e){}
  return {name:file.name.replace(/\.zip$/i,'').slice(0,100),entries,vcv,extras,fallback,count,bad:[...new Set(bad)],characterArt};
 }
