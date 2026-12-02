@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>1.9.9</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>2.0.0</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -833,7 +833,7 @@ async function utauZip(file,progress=()=>{}){
 function utauAlias(s){let a=s.trim().normalize('NFKC').normalize('NFC').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));const roman={a:'あ',i:'い',u:'う',e:'え',o:'お',n:'ん',shi:'し',chi:'ち',tsu:'つ',fu:'ふ',ji:'じ',wo:'を'};if(roman[a.toLowerCase()])a=roman[a.toLowerCase()];else if(/^[a-z]+$/i.test(a)){let r=a.toLowerCase();for(let k in KANA_PHONE){let [c,v]=KANA_PHONE[k];if(c+v===r){a=k;break}}}
  try{return cleanSynthLyric(a)}catch(e){return ''}
 }
-function utauExtraKey(raw){let a=raw.trim().normalize('NFKC').toLowerCase();if(/^b[123]$/.test(a))a='息'+a[1];if(a==='x巻')a='巻';if(/^[aiueon]息\s+r$/.test(a))a=a[0]+'b -';if(/^[aiueon]\s+r$/.test(a))a=a[0]+' -';return /^(?:x[かけこたてと]|巻|息[123]|[aiueon]b\s+-|[aiueon]\s+-)$/.test(a)?a:''}
+function utauExtraKey(raw){let a=raw.trim().normalize('NFKC').toLowerCase();if(/^[らりるれろ]r$/.test(a))return a;if(/^b[123]$/.test(a))a='息'+a[1];if(a==='x巻')a='巻';if(/^[aiueon]息\s+r$/.test(a))a=a[0]+'b -';if(/^[aiueon]\s+r$/.test(a))a=a[0]+' -';return /^(?:x[かけこたてと]|巻|息[123]|[aiueon]b\s+-|[aiueon]\s+-)$/.test(a)?a:''}
 function utauOto(text){
  let out=[];for(let line of text.split(/\r\n|\n|\r/)){let at=line.indexOf('=');if(at<1)continue;let name=line.slice(0,at).trim(),v=line.slice(at+1).split(',');if(v.length<6||!name.toLowerCase().endsWith('.wav'))continue;
  let raw=(v[0]||name.split(/[\\/]/).pop().replace(/\.wav$/i,'')).trim().normalize('NFKC'),n=v.slice(1,6).map(x=>Number(x.trim()));if(n.some(x=>!Number.isFinite(x)))continue;
@@ -842,7 +842,7 @@ function utauOto(text){
  let alias=utauAlias(normalized),kind='cv',m=normalized.match(/^([aiueon-])\s+(.+)$/i),extra=utauExtraKey(raw);
  if(!alias&&!m){let q=normalized.match(/^([aiueon-])\s+([^\s_]+)(?:[ _].+)$/i);if(q&&utauAlias(q[2]))m=q;else{let q=normalized.match(/^([^\s_]+)[ _].+$/);if(q)alias=utauAlias(q[1])}}
  if(m&&!utauAlias(m[2])){let q=m[2].match(/^([^\s_]+)[ _].+$/);if(q&&utauAlias(q[1]))m=[m[0],m[1],q[1]];}
- if(extra){alias=extra;kind='extra'}
+ let roll=raw.match(/^([aiueon-])\s+([らりるれろ])r(?:麻)?(?:[A-G][#♯b♭]?-?\d{1,2})?$/i);if(roll){alias=roll[1].toLowerCase()+' '+roll[2]+'r';kind='vcv'}else if(extra){alias=extra;kind='extra'}
  else if(m&&utauAlias(m[2])){alias=m[1].toLowerCase()+' '+utauAlias(m[2]);kind='vcv'}
  if(!alias||alias==='っ'||alias==='ー')continue;out.push({name,alias,kind,offset:n[0],fixed:n[1],cutoff:n[2],pre:n[3],overlap:n[4]})}return out
 }
@@ -1553,6 +1553,7 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
  let rate=UTAU_RATE,out=new Float32Array(Math.ceil(duration*rate)),prev='a',context='-',missing=new Set(),plan=[],mode=utauMode(),cueMode=utauCueMode(),recorded=new Map(),weakConsonants=new Set(),clickSetting=utauClickSetting(),clickAmount=clickSetting==='strong'?.85:clickSetting==='normal'?.65:0,clickTemplates=[];
  for(let k=0;k<units.length;k++){
   let unit=units[k],entry=null,lookup=unit;
+  if(/^\[[らりるれろ]r\]$/.test(unit)){let base=unit[1],key=base+'r';if(k&&notes[k].beat>notes[k-1].beat+notes[k-1].length+.025)context='-';entry=bank.vcv?.[context+' '+key]||bank.vcv?.['- '+key]||bank.fallback?.[key];if(!entry)missing.add(unit);let [,v]=synthPhone(base,prev);prev=v;context=v;plan.push({entry,lead:0,phone:'r'});continue}
   if(unit.startsWith('[')){lookup=utauExtraKey(unit.slice(1,-1));entry=bank.extras?.[lookup];if(!entry)missing.add(unit);context='-';plan.push({entry,lead:0});continue}
   if(k&&notes[k].beat>notes[k-1].beat+notes[k-1].length+.025)context='-';
   let [c,v]=synthPhone(unit,prev);lookup=unit==='ー'?({a:'あ',i:'い',u:'う',e:'え',o:'お',n:'ん'}[prev]||'あ'):unit;
@@ -1647,6 +1648,7 @@ function drawVocalSynth(root,t){
  input.value=notes.map(n=>cleanSynthLyric(n.lyric)).join('');input.placeholder='例：きみのこえがきこえる';input.maxLength=12000;
  function paint(){try{let units=synthKanaUnits(input.value);summary.textContent='歌詞 '+units.length+'音 / MIDI '+notes.length+'音符'+(units.length===notes.length?'（一致）':'（数を合わせてください）')}catch(e){summary.textContent=e.message}preview.replaceChildren();for(let [i,n] of notes.slice(0,160).entries())preview.append(node('span','vocalSynthUnit',(i+1)+' '+pitchName(n.pitch)+' '+(n.lyric||'—')));if(notes.length>160)preview.append(node('span','hint','ほか '+(notes.length-160)+'音符'))}
  input.oninput=paint;
+ let rollRow=node('div','bar');rollRow.append(node('span','','巻き舌：'));for(let kana of 'らりるれろ')rollRow.append(btn(kana+'巻',()=>{let a=input.selectionStart,b=input.selectionEnd;input.setRangeText('['+kana+'r]',a,b,'end');paint()}));p.append(rollRow,node('div','hint','巻き舌ボタンは歌詞のカーソル位置に挿入します。通常のら行とは別の発音です。対応音源を再登録してから使用してください。'));
  p.append(node('div','hint','トラック全体へ先頭から順番に自動割り当て。ひらがな・カタカナ対応、きゃ・しゅ等は1音、っは無音、ーは直前の母音を継続。漢字は読みを入力してください。'),input,summary,btn('歌詞を全音符へ自動割り当て',()=>{try{if(!libCanNavigate())return;let current=synthMelody(t,project.bars),units=synthAssign(current,input.value);stop(false);current.forEach((n,i)=>n.lyric=units[i]);notes=current;selectWholeTrack(t,false);paint();status('歌詞 '+units.length+'音を割り当てました。')}catch(e){alert(e.message)}},'primary'),preview,btn('歌詞付きMIDIエディターを開く',()=>mrOpen(t)),field('声質',voice),field('ビブラート %',vib),field('子音保持・発音 %',clarity),btn('♪ 先頭12音符を試聴',()=>previewClearJapanese(t,voice.value,+vib.value,clamp(+clarity.value,0,100))),field('生成後に元のMIDIをMUTE',mute),btn('歌声を別トラックに生成',()=>generateVocalSynth(t,voice.value,clamp(+vib.value,0,100),mute.checked,clamp(+clarity.value,0,100)),'primary'),node('div','hint','明瞭音源：Open JTalk HTS Voice NIT ATR503 M001 v1.05 / HTS Working Group / CC BY 3.0。楽曲公開時はこの出典・ライセンスを明記してください。'),btn('音声ライセンス',async()=>{try{let r=await fetch('Japanese-Voice-LICENSE.txt');if(!r.ok)throw Error('読み込み失敗');alert(await r.text())}catch(e){alert(e.message)}}));paint()
 }
 
