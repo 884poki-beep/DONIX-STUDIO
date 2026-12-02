@@ -151,7 +151,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
 #midiScreen .mrKey{background:#252b33;color:#dbe4e9;border-color:#39414a}
 #midiScreen .mrKey.black{background:#1c2229;color:#c4cdd6;width:100%;border-radius:0}
 </style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>2.1.0</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>2.1.1</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -2254,7 +2254,7 @@ async function exportMix(only=null){
  }catch(e){if(nativeStarted)window.DonixNative.cancel();status('WAV書き出し: '+e.message)}finally{closeExportOverlay();rendering=false}
 }
 
-let mr=null,mrTrack=null,mrSel=null,mrMode='draw',mrSnap=.25,mrLength=.25,mrScale=112,mrRow=27,mrClip=null,mrUndo=[],mrRedo=[],mrMonitor=true,mrPasteBeat=0;
+let mr=null,mrTrack=null,mrSel=null,mrMode='draw',mrSnap=.25,mrLength=.25,mrScale=136,mrRow=33,mrClip=null,mrUndo=[],mrRedo=[],mrMonitor=true,mrPasteBeat=0;
 
 let mrTransposeScope='bar';
 function mrTransposeTargets(notes,selected,scope,bar){return scope==='note'?(selected&&notes.includes(selected)?[selected]:[]):scope==='track'?notes.slice():notes.filter(n=>n.beat>=bar*4&&n.beat<(bar+1)*4)}
