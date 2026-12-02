@@ -1609,8 +1609,19 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
  let nasal=units[k]==='ん',afterNasal=contiguous&&units[k-1]==='ん';
  if(nasal){desired=Math.min(desired,Math.round(rate*.025));if(contiguous)room=Math.min(room,Math.round(rate*.018));}
  if(afterNasal)room=Math.min(room,Math.round(notes[k-1].length*sec*rate*.06),Math.round(rate*.008));
+ if(!nasal&&!afterNasal&&entry.otoKind==='vcv'&&onsetMs>65){
+  desired=Math.min(desired,Math.round(rate*.067));
+ }
  let pre=Math.min(pos,desired,Math.floor(len*(pro?profile[1]:clearSinging?.35:sibilant?.55:.45)),room);
  let renderEntry=entry;
+ // VCV contains a preceding vowel: match its retained lead to the available preutterance.
+ if(!nasal&&entry.otoKind==='vcv'&&worldReady()&&Number.isFinite(entry.otoPreMs)&&entry.otoPreMs>65){
+  const original=Math.max(0,entry.otoPreMs),available=pre*1000/rate;
+  const lead=Math.min(45,Math.max(0,available-18));
+  const trim=Math.min(Math.round(rate*Math.max(0,original-lead)/1000),Math.max(0,entry.pcm.length-Math.round(rate*.065)));
+  const shift=trim*1000/rate;
+  if(trim>0)renderEntry={...entry,pcm:entry.pcm.subarray(trim),otoPreMs:Math.max(0,original-shift),otoFixedMs:Math.max(0,(entry.otoFixedMs||0)-shift),onset:Math.max(0,(entry.onset||0)-trim)};
+ }
  if(!nasal&&(clearSinging||pro)&&worldReady()&&Number.isFinite(entry.otoPreMs)){let maxAttack=Math.max(18,Math.min(pro?profile[0]:95,(len+pre)*1000/rate*.34,pre*1000/rate+25));let originalPre=Math.max(0,entry.otoPreMs);if(originalPre>maxAttack&&entry.otoKind!=='vcv'){let trim=Math.min(Math.round(rate*(originalPre-maxAttack)/1000),Math.max(0,entry.pcm.length-Math.round(rate*.08)));if(trim>0)renderEntry={...entry,pcm:entry.pcm.subarray(trim),otoPreMs:Math.max(0,originalPre-trim*1000/rate),onset:Math.max(0,(entry.onset||0)-trim)};}}
  // Preserve the original recorded nasal and its spectral envelope.
  let chunk=nasal&&/赤羽\s*カラス|akabane[\s_-]*karasu/i.test(String(bank.name||voiceId).normalize('NFKC'))?utauKarasuNasal(entry,f,len+pre,n.velocity):nasal?utauAutoNasal(entry,f,len+pre,n.velocity,out,pos):utauRecordedPhrase(renderEntry,f,len+pre,vib,n.velocity,phone||'');
