@@ -1404,7 +1404,7 @@ function worldFullNote(entry,f,len,vib,vel,clarity,phone,balance=false,connected
  let source=src.subarray(from,Math.min(src.length,from+rate*3)),attack=Math.max(0,pre-from*1000/rate);
  if(source.length<Math.round(rate*.05))throw Error('WORLD音源が短すぎます。');
  let breath=connected&&/^[hf]/.test(phone),out=breath?worldBreathNote(source,len,rate,f,vib,clarity,attack):null;
- if(!out){let reply=window.DonixNative.worldRenderFull(worldEncode(source),len,f,vib,clarity,stable?(stable===2?2000:1000)+Math.max(attack,Number.isFinite(entry.otoFixedMs)?Math.max(0,entry.otoFixedMs-from*1000/rate):0):attack);if(!reply||reply.startsWith('ERROR:'))throw Error('WORLD: '+(reply?reply.slice(6):'合成失敗'));out=decodeVoicePCM(reply);if(out.length!==len)throw Error('WORLD出力長が一致しません。');}
+ if(!out){let reply=window.DonixNative.worldRenderFull(worldEncode(source),len,f,vib,clarity,stable?(stable===3?3000:stable===2?2000:1000)+Math.max(attack,Number.isFinite(entry.otoFixedMs)?Math.max(0,entry.otoFixedMs-from*1000/rate):0):attack);if(!reply||reply.startsWith('ERROR:'))throw Error('WORLD: '+(reply?reply.slice(6):'合成失敗'));out=decodeVoicePCM(reply);if(out.length!==len)throw Error('WORLD出力長が一致しません。');}
  let gain=utauTimedVowelGain(out,rate,vel),a=Math.max(1,Math.min(Math.round(rate*.003),Math.floor(len/4))),b=Math.max(1,Math.min(Math.round(rate*.012),Math.floor(len/4)));if(balance)worldBalance(out,rate,phone,attack);
  if(connected&&!breath){let span=Math.min(len,Math.round(rate*.12)),rms=0,tail=0,count=0;for(let i=Math.floor(span*.65);i<span;i++){rms+=out[i]*out[i];count++}for(let i=Math.floor(len*.5);i<Math.floor(len*.85);i++)tail+=out[i]*out[i];let ref=Math.sqrt(tail/Math.max(1,Math.floor(len*.85)-Math.floor(len*.5))),on=Math.sqrt(rms/Math.max(1,count));let boost=on>1e-4?clamp(ref*.85/on,1,1.45):1;for(let i=0;i<span;i++){let w=Math.sin(Math.PI*i/Math.max(1,span-1));out[i]*=1+(boost-1)*w}}
  for(let i=0;i<len;i++)out[i]*=gain*Math.min(1,i/a,(len-1-i)/b);
@@ -1653,7 +1653,7 @@ function worldNasalNote(entry,f,len,velocity){
  const start=entry.otoKind==='vcv'?Math.min(Math.max(0,src.length-Math.round(rate*.06)),Math.round(rate*Math.max(0,entry.otoPreMs||0)/1000)):0;
  const pcm=src.subarray(start);
  const nasal={...entry,pcm,otoKind:'cv',otoPreMs:0,otoFixedMs:0,onset:0};
- const out=worldFullNote(nasal,f,len,0,velocity,0,'n',false,false,2);
+ const out=worldFullNote(nasal,f,len,0,velocity,0,'n',false,false,3);
  let energy=0,peak=0,count=0;
  for(let i=0;i<len;i++){peak=Math.max(peak,Math.abs(out[i]));if(i>=len*.15&&i<len*.85){energy+=out[i]*out[i];count++;}}
  const rms=Math.sqrt(energy/Math.max(1,count));
