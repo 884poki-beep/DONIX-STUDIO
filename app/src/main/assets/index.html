@@ -142,7 +142,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
  body:not(.landscapeDetail) .track .lane{min-height:72px}
 }
 .vocalSynthLyrics{width:100%;min-height:84px;resize:vertical;background:#121b25;border:1px solid #4b6173;border-radius:7px;padding:9px;color:#eef4f8;font:inherit}.vocalSynthPreview{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}.vocalSynthUnit{padding:4px 6px;background:#2b4047;border-radius:4px;font-size:11px;color:#d7f4e9}.donixDeveloperCredit{text-align:center;padding:12px 8px;margin-bottom:8px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;line-height:1.5}.donixDeveloperCredit strong{display:block;color:#edf2f7;font-size:19px;letter-spacing:1.2px;margin-bottom:3px}</style></head><body>
-<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>2.0.5</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
+<header><button id="libBack" aria-label="プロジェクトへ戻る">‹</button><b>DONIX STUDIO</b><small>2.0.6</small><button id="libSave" class="primary">保存</button><button id="studioNotes" aria-label="曲のノート">✎</button><button id="studioSettings" aria-label="設定">⚙</button></header>
 <div class="bar projectTools"><input id="projectName" class="project" aria-label="プロジェクト名" value="New Song"><label>BPM <input id="bpm" type="number" min="40" max="240" value="120"></label><label>小節 <input id="bars" type="number" min="1" max="512" value="512"></label></div>
 <div class="transport bar"><button id="rew" title="先頭">|◀</button><button id="stop" title="停止">■</button><button id="play" class="primary">▶ 再生</button><button id="record" class="rec">● 録音</button><button id="loop">↻</button><button id="metro">♩</button><span class="time" id="time">001.1</span><div id="playNotice" class="playNotice" role="status" hidden></div></div>
 <div class="section studioHeading"><button id="studioAdd" class="primary">＋ トラック</button><button id="masterVolume" aria-label="全体音量">全体 100%</button><button id="viewMenu" aria-label="表示・小節移動">表示 ▾</button><button id="landscapeEditorToggle" aria-label="機能を表示・閉じる" aria-expanded="false">機能</button><span id="count">0 / 32</span></div><div class="bar oldAdd"><button id="addMidi">＋ 楽器</button><button id="addDrum">＋ ドラム</button><button id="addMachine">＋ ドラムマシン</button><button id="importAudio">＋ 音源</button><button id="addAudio">＋ 空トラック</button></div>
@@ -1552,6 +1552,7 @@ function donixHumanVoiceNote(x,rate,f,entry,pre,h,notes,k,sec,protect){
  let q=clamp((n.beat-notes[first].beat+u*n.length)/phrase,0,1),gain=1+gate*h.expression/100*(.12*Math.sin(Math.PI*q)-.06);if(end)gain*=1-.12*h.breath/100*u**5;out[i]=clamp((x[i]*(1-mix)+y*mix)*gain,-1,1)}
  return out;
 }
+function utauNasalNote(x,rate,nextPhone){let lo=0,mid=0,a=1-Math.exp(-2*Math.PI*450/rate),b=1-Math.exp(-2*Math.PI*1800/rate),tail=/^[bmp]/.test(nextPhone)?0.10:/^[kg]/.test(nextPhone)?0.06:0.03;for(let i=0;i<x.length;i++){let v=x[i];lo+=a*(v-lo);mid+=b*(v-mid);let edge=clamp(i/(rate*.012),0,1)*clamp((x.length-1-i)/(rate*.008),0,1),end=clamp((i-x.length*.65)/Math.max(1,x.length*.35),0,1);x[i]=clamp(v+edge*(.10*mid-.06*(v-mid)+tail*end*lo),-1,1)}return x}
 function utauProEnabled(){try{return localStorage.getItem('donixUtauClearPro')==='1'}catch(e){return false}}
 function utauProPanel(p){let box=node('div','proPanel'),toggle=node('input');toggle.type='checkbox';toggle.checked=utauProEnabled();toggle.onchange=()=>{try{localStorage.setItem('donixUtauClearPro',toggle.checked?'1':'0')}catch(e){libError(e)}};box.append(node('strong','','UTAU CLEAR VOICE PRO'),field('日本語発音最適化 ON/OFF',toggle),node('div','hint','初期OFF。新規生成・試聴に適用。既存の歌声は変更しません。'));p.append(box)}
 function utauProProfile(phone,unit){if(unit==='ん')return [45,.25,8,0.08,0.04];if(/^(m|n|ny|my)/.test(phone))return [55,.32,10,.07,.06];if(/^(s|sh|z|j|ts|ch)/.test(phone))return [110,.48,12,.025,.09];if(/^(k|g|t|d|p|b)/.test(phone))return [65,.38,6,.065,.09];if(/^r/.test(phone))return [45,.30,5,.05,.08];if(/^(h|f)/.test(phone))return [85,.40,10,.015,.07];return [35,.25,12,0,.08]}
@@ -1596,22 +1597,26 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
  if(clearSinging){desired=Math.round(rate*clamp(onsetMs+8,0,120)/1000);if(sibilant)desired+=Math.round(rate*.012);if(contiguous)room=Math.floor(notes[k-1].length*sec*rate*.32);}
  let pro=proEnabled&&!units[k].startsWith('['),profile=pro?utauProProfile(phone||'',units[k]):null;
  if(pro){desired=Math.round(rate*clamp(onsetMs+8,0,profile[0])/1000);if(contiguous)room=Math.floor(notes[k-1].length*sec*rate*profile[1]);}
+ let nasal=units[k]==='ん',afterNasal=contiguous&&units[k-1]==='ん';
+ if(nasal){desired=Math.min(desired,Math.round(rate*.025));if(contiguous)room=Math.min(room,Math.round(rate*.018));}
+ if(afterNasal)room=Math.min(room,Math.round(notes[k-1].length*sec*rate*.22),Math.round(rate*.045));
  let pre=Math.min(pos,desired,Math.floor(len*(pro?profile[1]:clearSinging?.35:sibilant?.55:.45)),room);
  let renderEntry=entry;
- if((clearSinging||pro)&&worldReady()&&Number.isFinite(entry.otoPreMs)){let maxAttack=Math.max(18,Math.min(pro?profile[0]:95,(len+pre)*1000/rate*.34,pre*1000/rate+25));let originalPre=Math.max(0,entry.otoPreMs);if(originalPre>maxAttack&&entry.otoKind!=='vcv'){let trim=Math.min(Math.round(rate*(originalPre-maxAttack)/1000),Math.max(0,entry.pcm.length-Math.round(rate*.08)));if(trim>0)renderEntry={...entry,pcm:entry.pcm.subarray(trim),otoPreMs:Math.max(0,originalPre-trim*1000/rate),onset:Math.max(0,(entry.onset||0)-trim)};}}
- let chunk=utauRecordedPhrase(renderEntry,f,len+pre,vib,n.velocity,phone||'');
+ if(!nasal&&(clearSinging||pro)&&worldReady()&&Number.isFinite(entry.otoPreMs)){let maxAttack=Math.max(18,Math.min(pro?profile[0]:95,(len+pre)*1000/rate*.34,pre*1000/rate+25));let originalPre=Math.max(0,entry.otoPreMs);if(originalPre>maxAttack&&entry.otoKind!=='vcv'){let trim=Math.min(Math.round(rate*(originalPre-maxAttack)/1000),Math.max(0,entry.pcm.length-Math.round(rate*.08)));if(trim>0)renderEntry={...entry,pcm:entry.pcm.subarray(trim),otoPreMs:Math.max(0,originalPre-trim*1000/rate),onset:Math.max(0,(entry.onset||0)-trim)};}}
+ let chunk=utauRecordedPhrase(renderEntry,f,len+pre,nasal?0:vib,n.velocity,phone||'');
  let hv=humanVoice.enabled&&!units[k].startsWith('[');
- if(!hv&&human.style!=='standard'&&human.human){let phraseEnd=k===notes.length-1||notes[k+1].beat>n.beat+n.length+.025;chunk=utauHumanNote(chunk,rate,f,renderEntry,(clearSinging||pro)?{...human,pitch:Math.min(human.pitch,pro?12:20),vibrato:Math.min(human.vibrato,pro?18:25)}:human,k,pre,phraseEnd);}
- utauClearNote(chunk,rate,renderEntry,phone,clearSinging?{clarity:Math.min(65,clearVoice.clarity),consonant:Math.min(30,clearVoice.consonant),vowel:Math.min(60,clearVoice.vowel)}:clearVoice,pre);
- if(hv)chunk=donixHumanVoiceNote(chunk,rate,f,renderEntry,pre,humanVoice,notes,k,sec,pro||clearSinging);
- if(pro)utauProNote(chunk,rate,renderEntry,phone||'',units[k],pre,profile);
+ if(!nasal&&!hv&&human.style!=='standard'&&human.human){let phraseEnd=k===notes.length-1||notes[k+1].beat>n.beat+n.length+.025;chunk=utauHumanNote(chunk,rate,f,renderEntry,(clearSinging||pro)?{...human,pitch:Math.min(human.pitch,pro?12:20),vibrato:Math.min(human.vibrato,pro?18:25)}:human,k,pre,phraseEnd);}
+ utauClearNote(chunk,rate,renderEntry,phone,nasal?{clarity:Math.min(15,clearVoice.clarity),consonant:0,vowel:0}:clearSinging?{clarity:Math.min(65,clearVoice.clarity),consonant:Math.min(30,clearVoice.consonant),vowel:Math.min(60,clearVoice.vowel)}:clearVoice,pre);
+ if(hv&&!nasal)chunk=donixHumanVoiceNote(chunk,rate,f,renderEntry,pre,humanVoice,notes,k,sec,pro||clearSinging);
+ if(pro&&!nasal)utauProNote(chunk,rate,renderEntry,phone||'',units[k],pre,profile);
+ if(nasal)utauNasalNote(chunk,rate,plan[k+1]?.phone||'');
  // Smooth only s/sh joins and the high-frequency friction envelope.
  if(sibilant){
   const ref=chunk.slice(),low=worldLowpassZero(ref,rate);
   const span=Math.min(chunk.length,Math.round(rate*.18),Math.max(pre,Math.round(rate*((entry.otoPreMs||0)+22)/1000)));
   for(let j=0;j<span;j++){let w=.14*clamp(j/(rate*.012),0,1)*clamp((span-j)/(rate*.035),0,1);chunk[j]=ref[j]-(ref[j]-low[j])*w;}
  }
- let at=pos-pre,fade=Math.min(pre,Math.round(rate*((pro?profile[2]/1000:clearSinging?.010:sibilant?.024:.012)+(hv&&contiguous?humanVoice.continuity/100*.008:0))));
+ let at=pos-pre,fade=Math.min(pre,Math.round(rate*((pro?profile[2]/1000:clearSinging?.010:sibilant?.024:.012)+(hv&&contiguous&&!nasal&&!afterNasal?humanVoice.continuity/100*.008:0))));
  for(let i=0;i<chunk.length&&at+i<out.length;i++){let w=i<fade?.5-.5*Math.cos(Math.PI*(i+1)/fade):1;out[at+i]=out[at+i]*(1-w)+chunk[i]*w;}}else if(mode==='periodicclear'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicClear(entry,f,len,vib,n.velocity,phone||'',clarity);out.set(chunk,pos);}else if(mode==='periodic'&&entry&&!entry.raw&&len>0){let chunk=utauPeriodicNote(entry,f,len,vib,n.velocity,phone||'');out.set(chunk,pos);}else if(mode==='worldjoin'&&entry&&!entry.raw&&len>0){
  let contiguous=k>0&&plan[k-1].entry&&!plan[k-1].entry.raw&&Math.abs(n.beat-notes[k-1].beat-notes[k-1].length)<.002;
  let pre=contiguous?Math.min(pos,Math.round(rate*.025),Math.round(rate*Math.max(0,entry.otoPreMs||0)/1000),Math.floor(len*.12),Math.floor(notes[k-1].length*sec*rate*.15)):0;
