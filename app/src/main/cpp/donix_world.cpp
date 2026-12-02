@@ -42,7 +42,7 @@ std::vector<float> render(const std::vector<double>& x,int length,double pitch,d
  double clean=limit(clarity/100,0,1);
  for(int i=0;i<frames;i++)for(int k=0;k<bins;k++){spec[i][k]=std::isfinite(spec[i][k])?std::max(1e-12,spec[i][k]):1e-12;ap[i][k]=limit(std::isfinite(ap[i][k])?ap[i][k]:.5,.001,.999);if(f0[i]>0)ap[i][k]=limit(ap[i][k]*(1-.45*clean),.001,.999);}
  // Full-phoneme mode retains the initial recording's unvoiced and voiced transitions.
- bool cleanVowel=attackMs>=2000; bool stable=attackMs>=1000; if(stable)attackMs-=cleanVowel?2000:1000;
+ bool nasal=attackMs>=3000; bool cleanVowel=attackMs>=2000&&!nasal; bool stable=attackMs>=1000; if(stable)attackMs-=nasal?3000:cleanVowel?2000:1000;
  bool full=attackMs>=0;
  double dur=length*1000.0/fs,sourceEnd=good.back()*frame;
  double attack=full?std::min(std::max(attackMs+22.0,good.front()*frame+12.0),std::min(180.0,sourceEnd*.70)):0;
@@ -70,7 +70,12 @@ std::vector<float> render(const std::vector<double>& x,int length,double pitch,d
    }
    aa[i]=smoothAp[i].data();
   }
-  if(stable){double ms=t*1000.0;double p=ms<mappedAttack&&mappedAttack>0?ms*attack/mappedAttack:attack+(sourceEnd-attack)*limit((ms-mappedAttack)/std::max(1.0,dur-mappedAttack),0,1);double q=limit(p/frame,0,frames-1);int lo=static_cast<int>(q),hi=std::min(frames-1,lo+1);double w=q-lo;target[i]=(f0[w<.5?lo:hi]>0)?pitch*(1+mod):0.0;for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-w)*std::log(spec[lo][k])+w*std::log(spec[hi][k]));smoothAp[i][k]=(1-w)*ap[lo][k]+w*ap[hi][k];}if(cleanVowel&&ms>=mappedAttack){double blend=limit((ms-mappedAttack)/20.0,0,1);auto it=std::lower_bound(good.begin(),good.end(),static_cast<int>(std::round(q)));int v=it==good.end()?good.back():*it;if(it!=good.begin()&&it!=good.end()&&q-*(it-1)<*it-q)v=*(it-1);target[i]=pitch*(1+mod);for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-blend)*std::log(smoothSp[i][k])+blend*std::log(spec[v][k]));double hz=k*static_cast<double>(fs)/fft;double cap=.12+.78*limit((hz-500)/3500,0,1);smoothAp[i][k]=(1-blend)*smoothAp[i][k]+blend*std::min(ap[v][k],cap);}}ss[i]=smoothSp[i].data();aa[i]=smoothAp[i].data();}
+  if(stable){double ms=t*1000.0;double p=ms<mappedAttack&&mappedAttack>0?ms*attack/mappedAttack:attack+(sourceEnd-attack)*limit((ms-mappedAttack)/std::max(1.0,dur-mappedAttack),0,1);double q=limit(p/frame,0,frames-1);int lo=static_cast<int>(q),hi=std::min(frames-1,lo+1);double w=q-lo;target[i]=(f0[w<.5?lo:hi]>0)?pitch*(1+mod):0.0;for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-w)*std::log(spec[lo][k])+w*std::log(spec[hi][k]));smoothAp[i][k]=(1-w)*ap[lo][k]+w*ap[hi][k];}if(cleanVowel&&ms>=mappedAttack){double blend=limit((ms-mappedAttack)/20.0,0,1);auto it=std::lower_bound(good.begin(),good.end(),static_cast<int>(std::round(q)));int v=it==good.end()?good.back():*it;if(it!=good.begin()&&it!=good.end()&&q-*(it-1)<*it-q)v=*(it-1);target[i]=pitch*(1+mod);for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-blend)*std::log(smoothSp[i][k])+blend*std::log(spec[v][k]));double hz=k*static_cast<double>(fs)/fft;double cap=.12+.78*limit((hz-500)/3500,0,1);smoothAp[i][k]=(1-blend)*smoothAp[i][k]+blend*std::min(ap[v][k],cap);}}if(nasal){
+   // Map only confidently voiced recorded frames, preserving the nasal spectrum.
+   double index=u*(good.size()-1);size_t a=static_cast<size_t>(index),b=std::min(a+1,good.size()-1);double w=index-a;
+   int lo=good[a],hi=good[b];target[i]=pitch*(1+mod);
+   for(int k=0;k<bins;k++){smoothSp[i][k]=std::exp((1-w)*std::log(spec[lo][k])+w*std::log(spec[hi][k]));smoothAp[i][k]=(1-w)*ap[lo][k]+w*ap[hi][k];}
+  }ss[i]=smoothSp[i].data();aa[i]=smoothAp[i].data();}
  }
  Synthesis(target.data(),nf,ss.data(),aa.data(),fft,frame,fs,ny,audio.data());
  std::vector<float> out(length);double peak=0;
