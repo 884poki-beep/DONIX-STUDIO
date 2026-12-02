@@ -1585,7 +1585,7 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
   if(unit.startsWith('[')){lookup=utauExtraKey(unit.slice(1,-1));entry=bank.extras?.[lookup];if(!entry)missing.add(unit);context='-';plan.push({entry,lead:0});continue}
   if(k&&notes[k].beat>notes[k-1].beat+notes[k-1].length+.025)context='-';
   let [c,v]=synthPhone(unit,prev);lookup=unit==='ー'?({a:'あ',i:'い',u:'う',e:'え',o:'お',n:'ん'}[prev]||'あ'):unit;
-  if(v){let linked=bank.vcv?.[context+' '+lookup],cv=bank.entries?.[lookup],fallback=bank.fallback?.[lookup];entry=mode==='recordedphrase'?(unit==='ん'?(nasalMode!=='world'?(cv||linked||bank.vcv?.['- '+lookup]||fallback):(linked||cv||bank.vcv?.['- '+lookup]||fallback)):(cv||bank.vcv?.['- '+lookup]||fallback)):mode==='cv'?cv:((mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin')||mode==='worldconnected'||mode==='worldbalanced'||mode==='worldfull'||mode==='world'||mode==='singtimedsmooth'||mode==='singtimed'||mode==='singrecorded'||mode==='singnatural'||mode==='singquiet'||mode==='singconsistent'||mode==='singdefined'||mode==='singclean'||mode==='singclear'||mode==='sing'||mode==='clear')?(cv||bank.vcv?.['- '+lookup]||fallback):(linked||cv||fallback);if(mode==='singnatural'&&cueMode!=='off'&&/^[ktp]/.test(c)&&!/^(?:ts|ch)/.test(c)&&entry&&!utauNaturalStop(entry,c)){let alternative=[bank.vcv?.['- '+lookup],linked,fallback].find(e=>e&&e!==entry&&utauNaturalStop(e,c));if(alternative)entry=alternative}if(!entry)missing.add(lookup);prev=v;context=v}else context='-';
+  if(v){let linked=bank.vcv?.[context+' '+lookup],cv=bank.entries?.[lookup],fallback=bank.fallback?.[lookup];entry=mode==='recordedphrase'?(unit==='ん'?(cv||linked||bank.vcv?.['- '+lookup]||fallback):(cv||bank.vcv?.['- '+lookup]||fallback)):mode==='cv'?cv:((mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin')||mode==='worldconnected'||mode==='worldbalanced'||mode==='worldfull'||mode==='world'||mode==='singtimedsmooth'||mode==='singtimed'||mode==='singrecorded'||mode==='singnatural'||mode==='singquiet'||mode==='singconsistent'||mode==='singdefined'||mode==='singclean'||mode==='singclear'||mode==='sing'||mode==='clear')?(cv||bank.vcv?.['- '+lookup]||fallback):(linked||cv||fallback);if(mode==='singnatural'&&cueMode!=='off'&&/^[ktp]/.test(c)&&!/^(?:ts|ch)/.test(c)&&entry&&!utauNaturalStop(entry,c)){let alternative=[bank.vcv?.['- '+lookup],linked,fallback].find(e=>e&&e!==entry&&utauNaturalStop(e,c));if(alternative)entry=alternative}if(!entry)missing.add(lookup);prev=v;context=v}else context='-';
   let cue=null;let timedMode=mode==='world'||mode==='singtimedsmooth'||mode==='singtimed';if((timedMode||mode==='singrecorded')&&/^k/.test(c)&&(timedMode||cueMode!=='off')){if(!recorded.has(lookup))recorded.set(lookup,timedMode?utauTimedStop(bank,lookup,c):utauRecordedStop(bank,lookup,c));cue=recorded.get(lookup);if(!cue&&timedMode){if(mode!=='world'&&![bank.entries?.[lookup],bank.vcv?.['- '+lookup]].some(e=>Number.isFinite(e?.otoPreMs))&&[bank.entries?.[lookup],bank.vcv?.['- '+lookup]].some(Boolean))throw Error('新しいoto.ini発音処理を使うため、元のUTAU ZIPを同じ名前で再登録してください。旧方式は再登録なしで使用できます。');cue=utauRecordedStop(bank,lookup,c);weakConsonants.add(lookup+'（oto先行発声の抽出不可）')}else if(!cue)weakConsonants.add(lookup)}plan.push({entry,lead:0,phone:c,cue});
  }
  if(missing.size)throw Error('この音源に発音がありません：'+[...missing].join('・')+'。別の音源・発音方式を選ぶか、歌詞を調整してください。');
@@ -1608,13 +1608,13 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
  if(pro){desired=Math.round(rate*clamp(onsetMs+8,0,profile[0])/1000);if(contiguous)room=Math.floor(notes[k-1].length*sec*rate*profile[1]);}
  let nasal=units[k]==='ん',afterNasal=contiguous&&units[k-1]==='ん';
  if(nasal){desired=Math.min(desired,Math.round(rate*.025));if(contiguous)room=Math.min(room,Math.round(rate*.018));}
- if(afterNasal)room=Math.min(room,Math.round(notes[k-1].length*sec*rate*.15),Math.round(rate*.025));
+ if(afterNasal)room=Math.min(room,Math.round(notes[k-1].length*sec*rate*.06),Math.round(rate*.008));
  let pre=Math.min(pos,desired,Math.floor(len*(pro?profile[1]:clearSinging?.35:sibilant?.55:.45)),room);
  let renderEntry=entry;
  if(!nasal&&(clearSinging||pro)&&worldReady()&&Number.isFinite(entry.otoPreMs)){let maxAttack=Math.max(18,Math.min(pro?profile[0]:95,(len+pre)*1000/rate*.34,pre*1000/rate+25));let originalPre=Math.max(0,entry.otoPreMs);if(originalPre>maxAttack&&entry.otoKind!=='vcv'){let trim=Math.min(Math.round(rate*(originalPre-maxAttack)/1000),Math.max(0,entry.pcm.length-Math.round(rate*.08)));if(trim>0)renderEntry={...entry,pcm:entry.pcm.subarray(trim),otoPreMs:Math.max(0,originalPre-trim*1000/rate),onset:Math.max(0,(entry.onset||0)-trim)};}}
  // Preserve the original recorded nasal and its spectral envelope.
- let chunk=nasal&&worldReady()?worldFullNote(entry,f,len+pre,0,n.velocity,0,phone||'',false,false,false):utauRecordedPhrase(renderEntry,f,len+pre,nasal?0:vib,n.velocity,phone||'');
- if(nasal){for(let j=0;j<chunk.length;j++){let w=clamp(j/(rate*.008),0,1)*clamp((chunk.length-1-j)/(rate*.008),0,1);chunk[j]*=w;}}
+ let chunk=nasal&&worldReady()?worldNasalNote(entry,f,len+pre,n.velocity):utauRecordedPhrase(renderEntry,f,len+pre,nasal?0:vib,n.velocity,phone||'');
+ 
  let hv=humanVoice.enabled&&!units[k].startsWith('[');
  if(!nasal&&!hv&&human.style!=='standard'&&human.human){let phraseEnd=k===notes.length-1||notes[k+1].beat>n.beat+n.length+.025;chunk=utauHumanNote(chunk,rate,f,renderEntry,(clearSinging||pro)?{...human,pitch:Math.min(human.pitch,pro?12:20),vibrato:Math.min(human.vibrato,pro?18:25)}:human,k,pre,phraseEnd);}
  if(!nasal)utauClearNote(chunk,rate,renderEntry,phone,clearSinging?{clarity:Math.min(65,clearVoice.clarity),consonant:Math.min(30,clearVoice.consonant),vowel:Math.min(60,clearVoice.vowel)}:clearVoice,pre);
@@ -1647,6 +1647,20 @@ async function utauArtImage(blob){
 }
 function utauArtSave(id,value){localStorage.setItem(utauArtKey(id),JSON.stringify(value))}
 function utauNasalMode(id){return 'world'}
+function worldNasalNote(entry,f,len,velocity){
+ const rate=UTAU_RATE,src=entry.pcm;
+ // Use the recorded nasal body, excluding the preceding vowel in VCV.
+ const start=entry.otoKind==='vcv'?Math.min(Math.max(0,src.length-Math.round(rate*.06)),Math.round(rate*Math.max(0,entry.otoPreMs||0)/1000)):0;
+ const pcm=src.subarray(start);
+ const nasal={...entry,pcm,otoKind:'cv',otoPreMs:0,otoFixedMs:0,onset:0};
+ const out=worldFullNote(nasal,f,len,0,velocity,0,'n',false,false,2);
+ let energy=0,peak=0,count=0;
+ for(let i=0;i<len;i++){peak=Math.max(peak,Math.abs(out[i]));if(i>=len*.15&&i<len*.85){energy+=out[i]*out[i];count++;}}
+ const rms=Math.sqrt(energy/Math.max(1,count));
+ const gain=rms>1e-5?Math.min(3,.85/Math.max(.001,peak),Math.max(1,(.16+.04*velocity)/rms)):1;
+ for(let i=0;i<len;i++)out[i]*=gain;
+ return out;
+}
 function utauNasalRaw(entry,len,vel){
  const rate=UTAU_RATE,src=entry.pcm,ratio=entry.rate/rate;
  const start=entry.otoKind==='vcv'?Math.min(src.length-1,Math.round((entry.otoPreMs||0)*entry.rate/1000)):0;
