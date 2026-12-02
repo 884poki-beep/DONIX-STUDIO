@@ -1666,7 +1666,21 @@ function utauKarasuNasal(entry,f,len,vel){
  // Keep the standard WORLD path as fallback for incomplete pitch marks.
  try{
   // Smooth the pitch-synchronous nasal only, without mixing a second voice.
-  const out=utauNasalPsola(entry,f,len,vel);
+  // Use one phase-aligned stable recorded cycle across the nasal note.
+  const src=entry.pcm,period=entry.period,ratio=entry.rate/UTAU_RATE;
+  const marks=(entry.marks||[]).filter(m=>m>period*2&&m+period*2<src.length);
+  if(!Number.isFinite(period)||period<2||!marks.length)throw Error('Missing nasal pitch marks');
+  const mid=marks[Math.floor(marks.length/2)],radius=Math.ceil(period/ratio),target=UTAU_RATE/f;
+  const out=new Float32Array(len),weights=new Float32Array(len);
+  for(let c=-target;c<len+radius;c+=target){
+   for(let i=Math.max(0,Math.ceil(c-radius));i<Math.min(len,Math.floor(c+radius)+1);i++){
+    const d=i-c,w=.5+.5*Math.cos(Math.PI*d/radius);
+    out[i]+=sampleLinear(src,mid+d*ratio)*w;weights[i]+=w;
+   }
+  }
+  for(let i=0;i<len;i++)out[i]=weights[i]>1e-5?out[i]/weights[i]:0;
+  const gain=utauTimedVowelGain(out,UTAU_RATE,vel);
+  for(let i=0;i<len;i++)out[i]*=gain;
   const rate=UTAU_RATE,alpha=1-Math.exp(-2*Math.PI*2200/rate);
   let z=0;for(let i=0;i<len;i++){z+=alpha*(out[i]-z);out[i]=z;}
   z=0;for(let i=len-1;i>=0;i--){z+=alpha*(out[i]-z);out[i]=z;}
