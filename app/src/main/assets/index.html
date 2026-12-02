@@ -1413,6 +1413,29 @@ function worldFullNote(entry,f,len,vib,vel,clarity,phone,balance=false,connected
 
 // Recorded consonant + pitch-resynthesized vowel, with phrase-level preutterance.
 // Gentle second-order high-pass on the final vocal only; no per-note reset.
+// Adaptive presence-band reduction on the isolated vocal, with continuous filter state.
+function utauAutoTone(out,rate){
+ if(rate<12000||!out.length)return;
+ function band(hz,q){
+  const w=2*Math.PI*hz/rate,a=Math.sin(w)/(2*q),d=1+a;
+  const b=a/d,c=-2*Math.cos(w)/d,e=(1-a)/d;
+  let x1=0,x2=0,y1=0,y2=0;
+  return x=>{const y=b*(x-x2)-c*y1-e*y2;x2=x1;x1=x;y2=y1;y1=y;return y;};
+ }
+ const presence=band(3200,.85),reference=band(950,.75);
+ const attack=1-Math.exp(-1/(rate*.012)),release=1-Math.exp(-1/(rate*.09)),meter=1-Math.exp(-1/(rate*.025));
+ let p=0,r=0,total=0,reduction=0;
+ for(let i=0;i<out.length;i++){
+  const x=out[i],h=presence(x),l=reference(x);
+  p+=meter*(h*h-p);r+=meter*(l*l-r);total+=meter*(x*x-total);
+  const ratio=p/Math.max(1e-8,r,total*.12);
+  const wanted=total>0.00012?Math.min(.48,Math.max(0,(Math.sqrt(ratio)-.85)*.45)):0;
+  reduction+=(wanted>reduction?attack:release)*(wanted-reduction);
+  out[i]=x-reduction*h;
+ }
+ let peak=0;for(const x of out)peak=Math.max(peak,Math.abs(x));
+ if(peak>.95)for(let i=0;i<out.length;i++)out[i]*=.95/peak;
+}
 function utauPhraseLowCut(out,rate){
  let w=2*Math.PI*75/rate,c=Math.cos(w),a=Math.sin(w)/(2*Math.SQRT1_2),d=1+a;
  let b0=(1+c)/(2*d),b1=-(1+c)/d,b2=b0,a1=-2*c/d,a2=(1-a)/d;
@@ -1647,6 +1670,7 @@ async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voice
  }else if((mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin')&&entry&&!entry.raw&&len>0){let pre=Math.min(pos,Math.round(rate*.035),Math.round(rate*Math.max(0,entry.otoPreMs||0)/1000),Math.floor(len*.15));if(k===0)pre=0;let chunk=worldPhraseNote(entry,f,len+pre,vib,n.velocity,clarity,phone||'');let at=pos-pre;for(let i=0;i<chunk.length&&at+i<out.length;i++){let overlap=Math.max(1,Math.min(pre,rate*.035,Number.isFinite(entry.otoOverlapMs)?Math.max(rate*.004,entry.otoOverlapMs*rate/1000):rate*.018));let w=i<overlap?.5-.5*Math.cos(Math.PI*i/overlap):1;out[at+i]=out[at+i]*(1-w)+chunk[i]*w}}else if(entry&&len>0){let chunk=entry.raw?utauRenderExtra(entry,len,n.velocity):(mode==='worldconnected'||mode==='worldbalanced'||mode==='worldfull')?worldFullNote(entry,f,len,vib,n.velocity,clarity,phone||'',mode!=='worldfull',mode==='worldconnected'):mode==='world'?worldNote(entry,f,len,vib,n.velocity,clarity,phone||'',cue):(mode==='singtimedsmooth'||mode==='singtimed')&&/^k/.test(phone||'')?utauRenderTimedK(entry,f,len,vib,n.velocity,clarity,phone,cue,mode==='singtimedsmooth'):mode==='singrecorded'&&/^k/.test(phone||'')?utauRenderRecordedK(entry,f,len,vib,n.velocity,clarity,phone,cue):(mode==='singtimedsmooth'||mode==='singtimed'||mode==='singrecorded'||mode==='singnatural'||mode==='singquiet'||mode==='singconsistent'||mode==='singdefined'||mode==='singclean')?utauRenderClean(entry,f,len,vib,n.velocity,clarity,phone||'',mode!=='singclean',mode==='singconsistent',(mode==='singtimedsmooth'||mode==='singtimed'||mode==='singrecorded'||mode==='singnatural'||mode==='singquiet')?(cueMode==='off'?'off':'natural'):cueMode,mode==='singquiet'||mode==='singnatural'||mode==='singrecorded'||mode==='singtimed'||mode==='singtimedsmooth',mode==='singnatural'||mode==='singrecorded'||mode==='singtimed'||mode==='singtimedsmooth'):mode==='singclear'?utauRenderArticulated(entry,f,len,vib,n.velocity,clarity,phone||'',cueMode):utauRenderUnit(entry,f,len,vib,n.velocity,clarity,mode==='sing');if(mode==='singtimedsmooth'&&clickAmount&&!entry.raw){let at=-1;if(/^k/.test(phone||'')&&cue?.timed){let end=Math.min(Math.round(cue.pcm.length*rate/cue.rate),Math.floor(len*.38));at=utauClickPeak(chunk,rate,end).at}else{for(let t of clickTemplates){at=utauMatchClick(chunk,rate,t);if(at>=0)break}}if(at>=0)utauClickReduce(chunk,rate,at,clickAmount)}if(mode==='worldconnected'&&!entry.raw&&k>0&&!plan[k-1].entry?.raw&&Math.abs(n.beat-notes[k-1].beat-notes[k-1].length)<.002&&pos>0){let overlap=Math.min(Math.round(rate*.004),pos,Math.floor(chunk.length/4));for(let i=0;i<overlap;i++){let w=(i+1)/(overlap+1);out[pos-overlap+i]=out[pos-overlap+i]*(1-w)+chunk[i]*w}}out.set(chunk,pos)}
   if((mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin')||mode==='worldconnected'||mode==='worldbalanced'||mode==='worldfull'||mode==='world'||k%8===0){progress(k+1,notes.length);await new Promise(r=>setTimeout(r,0))}
  }if(mode==='recordedphrase'||(mode==='worldphrase'||mode==='worldclean'||mode==='worldjoin'))utauPhraseLowCut(out,rate);
+ utauAutoTone(out,rate);
  return {samples:out,start,rate,weakConsonants:[...weakConsonants]};
 }
 function utauArtKey(id){return 'donixUtauArt:'+id}
