@@ -1665,7 +1665,13 @@ function utauKarasuNasal(entry,f,len,vel){
  // Preserve the recorded nasal waveform with pitch-synchronous overlap-add.
  // Keep the standard WORLD path as fallback for incomplete pitch marks.
  try{
+  // Smooth the pitch-synchronous nasal only, without mixing a second voice.
   const out=utauNasalPsola(entry,f,len,vel);
+  const rate=UTAU_RATE,alpha=1-Math.exp(-2*Math.PI*2200/rate);
+  let z=0;for(let i=0;i<len;i++){z+=alpha*(out[i]-z);out[i]=z;}
+  z=0;for(let i=len-1;i>=0;i--){z+=alpha*(out[i]-z);out[i]=z;}
+  const edge=Math.max(1,Math.min(Math.round(rate*.012),Math.floor(len/4)));
+  for(let i=0;i<len;i++){let w=Math.min(1,i/edge,(len-1-i)/edge);out[i]*=.5-.5*Math.cos(Math.PI*Math.max(0,w));}
   let energy=0;for(const v of out){if(!Number.isFinite(v))throw Error('Invalid nasal');energy+=v*v;}
   if(energy/Math.max(1,len)<1e-6)throw Error('Silent nasal');
   return out;
