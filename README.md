@@ -63,7 +63,11 @@ MIDIと日本語の歌詞から歌声を生成します。ユーザーが用意�
 
 ## 取扱説明書
 
-最新版のPDF説明書は準備中です。公開までは本READMEを参照してください。
+**[DONIX STUDIO 取扱説明書（PDF）](https://github.com/884poki-beep/DONIX-STUDIO/blob/main/DONIX_STUDIO_Manual_SideBooks_HQ.pdf)**
+
+[PDFを直接ダウンロード](https://raw.githubusercontent.com/884poki-beep/DONIX-STUDIO/main/DONIX_STUDIO_Manual_SideBooks_HQ.pdf)
+
+説明書の内容はアプリの最新機能と一部異なる場合があります。
 
 ## 注意事項
 
