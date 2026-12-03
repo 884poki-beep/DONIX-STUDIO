@@ -107,6 +107,11 @@ public class MainActivity extends Activity {
     }if(code==SAVE){Uri uri=(result==RESULT_OK&&data!=null)?data.getData():null;bridge.complete(uri);}}
     private void result(boolean ok,String message){runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.donixSaveResult("+ok+","+JSONObject.quote(message)+")",null);});}
     public class ExportBridge {
+        @JavascriptInterface public void openArtistLink(String url){
+            if(url==null || !java.util.Arrays.asList("https://music.apple.com/jp/artist/poki/1694884736","https://open.spotify.com/artist/39FwSlEAMeSl1xccRqU37n","https://music.apple.com/jp/artist/mochi/1414839803","https://open.spotify.com/artist/73gjp1iYajnD9UqNMbGRVS").contains(url))return;
+            runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){android.widget.Toast.makeText(MainActivity.this,"リンクを開けませんでした",android.widget.Toast.LENGTH_SHORT).show();}});
+        }
+
         @JavascriptInterface public void searchCharacter(String name){if(name==null||name.trim().isEmpty())return;runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?tbm=isch&q="+Uri.encode(name+" UTAU キャラクター 公式"))));}catch(Exception e){android.widget.Toast.makeText(MainActivity.this,"ブラウザを開けません",android.widget.Toast.LENGTH_SHORT).show();}});}
         @JavascriptInterface public boolean worldAvailable(){return WORLD_AVAILABLE;}
         @JavascriptInterface public synchronized String worldRender(String data,int length,double pitch,double vib,double clarity){return worldRenderTimed(data,length,pitch,vib,clarity,-1);}
