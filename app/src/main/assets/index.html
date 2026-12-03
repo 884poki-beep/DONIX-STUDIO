@@ -666,7 +666,17 @@ function showTrackQuickFX(t){
  p.append(controls,btn('閉じる',()=>{closeStudioModal();draw()},'primary'));
 }
 
-function showTrackMenu(t){if(rendering||recording)return;closeArrangementMenu();let overlay=node('div','arrMenuOverlay'),panel=node('div','arrMenuPanel');arrangementMenu=overlay;overlay.onclick=e=>{if(e.target===overlay)closeArrangementMenu()};panel.append(node('strong','',t.name),btn('全て選択',()=>{closeArrangementMenu();selectWholeTrack(t)}),btn('名前を変更',()=>{let name=prompt('トラック名',t.name);if(name?.trim()){t.name=name.trim().slice(0,100);closeArrangementMenu();draw()}}),btn('トラック全体を複製',()=>duplicateWholeTrack(t),'primary'),btn('並び替え',()=>{closeArrangementMenu();showTrackOrder()}),btn('REV・DLY 調整',()=>showTrackQuickFX(t)),btn(t.mute?'UNMUTE / トラック全体':'MUTE / トラック全体',()=>{t.mute=!t.mute;closeArrangementMenu();refreshPlayback();draw();status(t.name+(t.mute?' MUTE':' UNMUTE'))}),btn('閉じる',closeArrangementMenu));overlay.append(panel);document.body.append(overlay)}
+function deleteStudioTrack(t){
+ if(rendering||recording||!project.tracks.includes(t))return;
+ if(!confirm(t.name+' をトラックごと削除しますか？'))return;
+ stop(false);dmStopPreview();dmFullscreen(false);closeArrangementMenu();closeStudioModal();
+ for(const c of (t.clips||[]))buffers.delete(c.id);
+ let index=project.tracks.indexOf(t);project.tracks.splice(index,1);
+ if(selected===t.id){selected=project.tracks[Math.min(index,project.tracks.length-1)]?.id||null;selectedClip=null;}
+ studioSelection=null;if(tab==='dm'&&!track()?.machine)tab='edit';
+ draw();status(t.name+' を削除しました。');
+}
+function showTrackMenu(t){if(rendering||recording)return;closeArrangementMenu();let overlay=node('div','arrMenuOverlay'),panel=node('div','arrMenuPanel');arrangementMenu=overlay;overlay.onclick=e=>{if(e.target===overlay)closeArrangementMenu()};panel.append(node('strong','',t.name),btn('全て選択',()=>{closeArrangementMenu();selectWholeTrack(t)}),btn('名前を変更',()=>{let name=prompt('トラック名',t.name);if(name?.trim()){t.name=name.trim().slice(0,100);closeArrangementMenu();draw()}}),btn('トラック全体を複製',()=>duplicateWholeTrack(t),'primary'),btn('並び替え',()=>{closeArrangementMenu();showTrackOrder()}),btn('REV・DLY 調整',()=>showTrackQuickFX(t)),btn(t.mute?'UNMUTE / トラック全体':'MUTE / トラック全体',()=>{t.mute=!t.mute;closeArrangementMenu();refreshPlayback();draw();status(t.name+(t.mute?' MUTE':' UNMUTE'))}),btn('トラックを削除',()=>deleteStudioTrack(t),'danger'),btn('閉じる',closeArrangementMenu));overlay.append(panel);document.body.append(overlay)}
 
 
 let editorExpanded=false,studioSelection=null,studioModal=null;
@@ -689,7 +699,7 @@ function syncStudioTabs(){
 }
 function openStudioGroup(group){if(!STUDIO_TAB_GROUPS[group])return;if(editorExpanded&&studioTabGroup(displayedStudioTab())===group)return;let which=studioTabMemory[group]||STUDIO_TAB_DEFAULTS[group];if(group==='edit'&&track()?.machine)which='dm';if(group==='edit'&&which==='dm'&&!track()?.machine)which='edit';showEditor(which);$('subTabs').scrollLeft=0}
 function featureSection(root,title,description,buttons=[]){let p=node('div','featureSection');p.append(node('strong','',title));if(description)p.append(node('div','hint',description));for(let b of buttons)p.append(b);root.append(p);return p}
-function drawTrackManagement(root,t){featureSection(root,'トラック管理','曲全体のトラックを追加・並び替えできます。',[btn('＋ トラック追加',studioAdd,'primary'),btn('トラックの並び替え',showTrackOrder)]);if(t)featureSection(root,'選択中：'+t.name,'音符・音色・ミックスを維持して複製できます。',[btn('全て選択',()=>selectWholeTrack(t)),btn('トラック全体を複製',()=>duplicateWholeTrack(t)),btn('その他の編集',()=>showTrackMenu(t))]);featureSection(root,'曲の構成','イントロ・Aメロ・サビなどを管理します。',[btn('曲構成マーカー',()=>showSections()),btn('曲の設定',showStudioSettings)])}
+function drawTrackManagement(root,t){featureSection(root,'トラック管理','曲全体のトラックを追加・並び替えできます。',[btn('＋ トラック追加',studioAdd,'primary'),btn('トラックの並び替え',showTrackOrder)]);if(t)featureSection(root,'選択中：'+t.name,'音符・音色・ミックスを維持して複製できます。',[btn('全て選択',()=>selectWholeTrack(t)),btn('トラック全体を複製',()=>duplicateWholeTrack(t)),btn('その他の編集',()=>showTrackMenu(t)),btn('トラックを削除',()=>deleteStudioTrack(t),'danger')]);featureSection(root,'曲の構成','イントロ・Aメロ・サビなどを管理します。',[btn('曲構成マーカー',()=>showSections()),btn('曲の設定',showStudioSettings)])}
 function drawRecordingTools(root,t){featureSection(root,'録音・音声ファイル','マイク録音、既存の音声ファイルの追加・編集。',[btn(recording?'■ 録音終了':'● 録音',()=>startRecording(track()?.type==='audio'?selected:null),'rec'),btn('音声ファイルを取り込む',()=>{$('audioFile').dataset.target='';$('audioFile').click()}),btn('音声トラックを編集',()=>{if(track()?.type==='audio')showEditor('edit');else status('音声トラックを選択してください。')})]);if(t?.type==='audio')featureSection(root,'選択中：'+t.name,'録音済みの音声を編集できます。',[btn('ボーカル補正・ハモリ',()=>showEditor('vocal'))]);featureSection(root,'サンプラー','効果音・声・DJ音源を登録して演奏できます。',[btn('16パッドサンプラー',()=>showEditor('sampler'))])}
 
 function showEditor(which){let changed=tab!==which||!editorExpanded;tab=which;editorExpanded=true;document.body.classList.add('editorExpanded');if((which==='guitar'&&track()?.type==='midi')||(which==='performance'&&track()&&track().type!=='audio')||(which==='vocalSynth'&&track()?.type==='midi')){selectWholeTrack(track(),false);draw()}else drawEditor();if(changed)$('editor').scrollTop=0}
