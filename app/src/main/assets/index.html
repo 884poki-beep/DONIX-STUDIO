@@ -518,20 +518,37 @@ function queueLiveVoice(e,song){let ch=song.channels.get(e.t.id);if(!ch)return;l
 function pumpLive(initial=false){const song=liveSong;if(!song)return;if(!initial&&++song.pumps%12===0)runNodes=runNodes.filter(n=>!liveEnded.has(n));let now=ctx.currentTime,heavy=song.channels.size>=10,until=Math.min(song.to,song.from+(now+(heavy?5:3.5)-song.start)/song.sec),urgent=song.from+(now+(heavy?1:.35)-song.start)/song.sec,deadline=performance.now()+(heavy?16:10),prev=playbackWarnings;playbackWarnings=song.warnings;try{while(song.index<song.events.length&&song.events[song.index].beat<until){let e=song.events[song.index];if(!initial&&e.beat>urgent&&performance.now()>deadline)break;song.index++;queueLiveVoice(e,song)}if(metro&&until>song.metroAt){let before=runNodes.length;let limit=Math.ceil(until);scheduleMetro(ctx,song.metroAt,Math.min(song.to,limit),song.start+(song.metroAt-song.from)*song.sec);song.metroAt=limit;trackLiveSources(before)}}finally{playbackWarnings=prev}let msg=summarizeAudioWarnings([...song.warnings]);if(msg&&msg!==song.lastWarning){song.lastWarning=msg;status(msg)}}
 function beginLive(tracks,from,start,warnings){const end=playbackBounds().to;const song={from,to:end,start,sec:beatSec(),events:liveQueue(tracks,from,end),index:0,pumps:0,metroAt:Math.ceil(from),channels:new Map(),warnings:new Set(warnings),lastWarning:''};for(const t of tracks){try{let ch=channel(ctx,t,master,runNodes);programAuto(ch.autoGain.gain,t,from,song.to,start,song.sec);programBarMute(ch.barGain.gain,t,from,song.to,start,song.sec);song.channels.set(t.id,ch)}catch(e){song.warnings.add(t.name+'：エフェクトエラー・スキップ')}}liveSong=song;pumpLive(true);return song}
 
+let stableRenderBusy=false;
 async function stablePlay(tracks,from,bounds,token,warnings){
  const sec=beatSec(),end=loop?bounds.to:Math.min(bounds.to,Math.max(from+4,usedSongBars(tracks,project.bars,sec)*4)),rate=44100;
- const begin=loop?bounds.from:0,seconds=(end-begin)*sec;
- if(seconds>180)throw Error('安定再生は180秒までです。長い曲はループ範囲を指定するか通常再生を選択してください。');
- stablePending=true;$('play').textContent='■ 準備中止';status('安定再生：ミックス音声を生成中…');
- const c=new OfflineAudioContext(2,Math.max(1,Math.ceil(seconds*rate)),rate),g=c.createGain(),comp=c.createDynamicsCompressor(),bus=c.createGain();
- g.gain.value=.8;masterFX(c,g,comp);comp.connect(bus);masterStage(c,bus,c.destination,cleanMaster(project.mastering));
- warnings.push(...schedule(c,g,begin,end,0,null,tracks));
- if(metro){for(let b=Math.ceil(begin);b<end;b++){let o=c.createOscillator(),v=c.createGain(),at=(b-begin)*sec;o.frequency.value=b%4===0?1500:1050;v.gain.setValueAtTime(.07,at);v.gain.exponentialRampToValueAtTime(.0001,at+.045);o.connect(v);v.connect(g);o.start(at);o.stop(at+.05)}}
- const buffer=await c.startRendering();if(token!==playToken)return;
- await wake();if(token!==playToken)return;
- const src=ctx.createBufferSource();src.buffer=buffer;src.connect(ctx.destination);startedBeat=from;playBeat=from;startedAt=ctx.currentTime+.12;stableEnd=end;
- if(loop){src.loop=true;src.loopStart=0;src.loopEnd=seconds}
- src.start(startedAt,Math.max(0,(from-begin)*sec));runNodes.push(src);stablePending=false;playing=true;$('play').textContent='Ⅱ 一時停止';status('安定再生中：'+tracks.length+'トラック'+(warnings.length?' / '+summarizeAudioWarnings(warnings):''));tick();
+ if(stableRenderBusy)throw Error('前回の音声生成が終了していません。通常再生を選択するかアプリを再起動してください。');
+ stablePending=true;$('play').textContent='■ 準備中止';
+ let cursor=from,nextAt=0,first=true;
+ async function block(begin,finish){
+  const warm=Math.max(bounds.from,begin-2/sec),offset=Math.round((begin-warm)*sec*rate),count=Math.max(1,Math.round((finish-begin)*sec*rate));
+  const c=new OfflineAudioContext(2,offset+count,rate),g=c.createGain(),comp=c.createDynamicsCompressor(),bus=c.createGain();
+  g.gain.value=.8;masterFX(c,g,comp);comp.connect(bus);masterStage(c,bus,c.destination,cleanMaster(project.mastering));
+  warnings.push(...schedule(c,g,warm,finish,0,null,tracks));
+  if(metro)for(let b=Math.ceil(warm);b<finish;b++){let o=c.createOscillator(),v=c.createGain(),at=(b-warm)*sec;o.frequency.value=b%4===0?1500:1050;v.gain.setValueAtTime(.07,at);v.gain.exponentialRampToValueAtTime(.0001,at+.045);o.connect(v);v.connect(g);o.start(at);o.stop(at+.05)}
+  stableRenderBusy=true;let timer;
+  try{const job=c.startRendering().finally(()=>{stableRenderBusy=false});const audio=await Promise.race([job,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('短区間の音声生成が30秒以内に終了しませんでした。通常再生に切り替えてください。')),30000)})]);return {audio,offset:offset/rate,duration:count/rate}}finally{clearTimeout(timer)}
+ }
+ while(token===playToken){
+  if(cursor>=end-1e-7){if(!loop)return;cursor=bounds.from}
+  while(token===playToken&&nextAt>ctx.currentTime+5)await new Promise(r=>setTimeout(r,100));
+  if(token!==playToken)return;
+  const finish=Math.min(end,cursor+2/sec);
+  if(first)status('安定再生：最初の2秒を生成中…');
+  const chunk=await block(cursor,finish);if(token!==playToken)return;
+  await wake();if(token!==playToken)return;
+  const late=first||nextAt<ctx.currentTime+.03,at=late?ctx.currentTime+.10:nextAt;
+  if(late){startedBeat=cursor;playBeat=cursor;startedAt=at}
+  const src=ctx.createBufferSource();src.buffer=chunk.audio;src.connect(ctx.destination);src.start(at,chunk.offset,chunk.duration);runNodes.push(src);src.onended=()=>{try{src.disconnect()}catch(e){}runNodes=runNodes.filter(n=>n!==src)};
+  nextAt=at+chunk.duration;cursor=finish;
+  if(first){first=false;stablePending=false;playing=true;stableEnd=end;$('play').textContent='Ⅱ 一時停止';status('安定再生中：'+tracks.length+'トラック');tick()}
+  if(warnings.length)status('安定再生中：'+summarizeAudioWarnings(warnings));
+  await new Promise(r=>setTimeout(r,0));
+ }
 }
 async function play(from=playBeat){
  if(rendering)return;dmStopPreview();stop(false);const token=++playToken;let suspended=false;
@@ -1917,7 +1934,7 @@ function showStudioNotes(){let p=studioDialog('曲のノート / 歌詞'),a=node
 
 function showViewMenu(){
  let p=studioDialog('表示・小節移動'),zoom=select([['192','1×'],['96','1/2'],['48','1/4'],['24','1/8'],['12','1/16']],String(arrBarWidth),v=>{$('arrZoom').value=v;$('arrZoom').onchange({target:$('arrZoom')})}),jump=number(editBar+1,1,project.bars,1,()=>{});
- group(p,field('横方向の表示倍率',zoom));p.append(field('再生方式',select([['auto','自動（10トラック以上で安定再生）'],['on','安定再生'],['off','通常再生']],stableMode,v=>{stableMode=v;if(playing||stablePending)play(playBeat)})),node('div','hint','安定再生は事前にステレオ音声へ変換します。編集・再生開始時に再生成します。最大180秒。録音時は通常再生。'));let follow=btn('再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF'),()=>{arrAutoFollow=!arrAutoFollow;follow.textContent='再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF');follow.classList.toggle('active',arrAutoFollow);if(arrAutoFollow)position()},arrAutoFollow?'active':'');p.append(follow);
+ group(p,field('横方向の表示倍率',zoom));p.append(field('再生方式',select([['auto','自動（10トラック以上で安定再生）'],['on','安定再生'],['off','通常再生']],stableMode,v=>{stableMode=v;if(playing||stablePending)play(playBeat)})),node('div','hint','安定再生は事前にステレオ音声へ変換します。編集・再生開始時に再生成します。2秒ずつ生成します。生成が間に合わない場合は音切れが発生することがあります。録音時は通常再生。'));let follow=btn('再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF'),()=>{arrAutoFollow=!arrAutoFollow;follow.textContent='再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF');follow.classList.toggle('active',arrAutoFollow);if(arrAutoFollow)position()},arrAutoFollow?'active':'');p.append(follow);
  group(p,field('移動先の小節',jump),btn('移動',()=>{let value=clamp(Math.round(num(jump.value,1)),1,project.bars);closeStudioModal();jumpToBar(value)},'primary'));
  p.append(btn('曲全体を縮小表示',()=>{closeStudioModal();$('fitBars').click()}),btn('曲構成マーカー',()=>{closeStudioModal();showSections()}),btn('トラックの並び替え',()=>{closeStudioModal();showTrackOrder()}));
  let detail=btn(document.body.classList.contains('landscapeDetail')?'横画面：詳細表示 ON':'横画面：詳細表示 OFF',()=>{let on=document.body.classList.toggle('landscapeDetail');detail.textContent='横画面：詳細表示 '+(on?'ON':'OFF')},'');
