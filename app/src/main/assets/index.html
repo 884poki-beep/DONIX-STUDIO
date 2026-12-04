@@ -176,7 +176,7 @@ body>.studioHeading #count{white-space:nowrap;font-size:11px}
 <script>
 'use strict';
 const $=id=>document.getElementById(id), clamp=(v,a,b)=>Math.min(b,Math.max(a,v)), num=(v,d=0)=>Number.isFinite(+v)?+v:d, colors=['#4e82c5','#c477a6','#3b9b88','#ad7a49','#8e74bd','#ad5969','#5b8b9c','#87994b'];
-const MAX_BARS=512,MAX_TRACKS=32,MAX_BEATS=MAX_BARS*4;let arrBarWidth=192;let project={version:1,name:'New Song',bpm:120,bars:MAX_BARS,workspaceVersion:1,tracks:[]},selected=null,selectedClip=null,tab='edit',editBar=0,octave=4,playing=false,playBeat=0,startedAt=0,startedBeat=0,loop=false,metro=false,ctx=null,master=null,runNodes=[],raf=0,recording=null,recStart=0,recTrackId=null,recordOffset=0,rendering=false,serial=0,playToken=0;const buffers=new Map();
+const MAX_BARS=512,MAX_TRACKS=32,MAX_BEATS=MAX_BARS*4;let arrBarWidth=192,arrAutoFollow=true;let project={version:1,name:'New Song',bpm:120,bars:MAX_BARS,workspaceVersion:1,tracks:[]},selected=null,selectedClip=null,tab='edit',editBar=0,octave=4,playing=false,playBeat=0,startedAt=0,startedBeat=0,loop=false,metro=false,ctx=null,master=null,runNodes=[],raf=0,recording=null,recStart=0,recTrackId=null,recordOffset=0,rendering=false,serial=0,playToken=0;const buffers=new Map();
 
 // Existing pre-migration projects open with the full composition workspace.
 // A deliberate length change in the new version is preserved on subsequent opens.
@@ -538,7 +538,7 @@ async function play(from=playBeat){
 let lastLivePaint=-Infinity;
 function tick(){if(!playing)return;playBeat=clamp(startedBeat+Math.max(0,ctx.currentTime-startedAt)/beatSec(),0,totalBeats());let now=performance.now();if(now-lastLivePaint>=40){lastLivePaint=now;position()}if(playBeat>= (liveSong?.to??totalBeats())){if(loop&&!recording){play(playbackBounds().from);return}stop();return}raf=requestAnimationFrame(tick)}
 function stop(reset=true){stopPadVoices();playToken++;clearInterval(liveTimer);liveTimer=0;liveSong=null;if(playing&&ctx)playBeat=clamp(startedBeat+(ctx.currentTime-startedAt)/beatSec(),0,totalBeats());playing=false;cancelAnimationFrame(raf);for(const n of runNodes){try{n.stop()}catch(e){}try{n.disconnect()}catch(e){}}runNodes=[];liveChannels.clear();if(reset)playBeat=0;$('play').textContent='▶ 再生';position()}
-function position(){let h=$('head');if(h)h.style.left=(trackWidth()+playBeat*arrBarWidth/4)+'px';$('time').textContent=String(Math.floor(playBeat/4)+1).padStart(3,'0')+'.'+(Math.floor(playBeat%4)+1)}
+function position(){let h=$('head'),x=trackWidth()+playBeat*arrBarWidth/4;if(h)h.style.left=x+'px';if(playing&&arrAutoFollow){let tl=$('timeline'),w=tl.clientWidth;if(w>trackWidth()+20){let anchor=trackWidth()+(w-trackWidth())*.55;if(x-tl.scrollLeft>anchor||x-tl.scrollLeft<trackWidth())tl.scrollLeft=Math.max(0,x-anchor);}}$('time').textContent=String(Math.floor(playBeat/4)+1).padStart(3,'0')+'.'+(Math.floor(playBeat%4)+1)}
 function node(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}function btn(txt,fn,cls){const b=node('button',cls,txt);b.onclick=fn;return b}function field(label,input){const l=node('label','',label+' ');l.append(input);return l}function number(v,min,max,step,fn){let e=node('input');e.type='number';e.value=v;e.min=min;e.max=max;e.step=step;e.onchange=()=>{const x=clamp(num(e.value,v),min,max);e.value=x;fn(x)};return e}function select(options,value,fn){let e=node('select');for(const [v,l] of options){let o=node('option','',l);o.value=v;e.append(o)}e.value=value;e.onchange=()=>fn(e.value);return e}function range(v,min,max,step,fn){let e=node('input');e.type='range';e.min=min;e.max=max;e.step=step;e.value=v;e.oninput=()=>fn(+e.value);return e}function group(parent,...items){const d=node('div','bar');d.append(...items);parent.append(d);return d}
 
 
@@ -1900,7 +1900,7 @@ function showStudioNotes(){let p=studioDialog('曲のノート / 歌詞'),a=node
 
 function showViewMenu(){
  let p=studioDialog('表示・小節移動'),zoom=select([['192','1×'],['96','1/2'],['48','1/4'],['24','1/8'],['12','1/16']],String(arrBarWidth),v=>{$('arrZoom').value=v;$('arrZoom').onchange({target:$('arrZoom')})}),jump=number(editBar+1,1,project.bars,1,()=>{});
- group(p,field('横方向の表示倍率',zoom));
+ group(p,field('横方向の表示倍率',zoom));let follow=btn('再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF'),()=>{arrAutoFollow=!arrAutoFollow;follow.textContent='再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF');follow.classList.toggle('active',arrAutoFollow);if(arrAutoFollow)position()},arrAutoFollow?'active':'');p.append(follow);
  group(p,field('移動先の小節',jump),btn('移動',()=>{let value=clamp(Math.round(num(jump.value,1)),1,project.bars);closeStudioModal();jumpToBar(value)},'primary'));
  p.append(btn('曲全体を縮小表示',()=>{closeStudioModal();$('fitBars').click()}),btn('曲構成マーカー',()=>{closeStudioModal();showSections()}),btn('トラックの並び替え',()=>{closeStudioModal();showTrackOrder()}));
  let detail=btn(document.body.classList.contains('landscapeDetail')?'横画面：詳細表示 ON':'横画面：詳細表示 OFF',()=>{let on=document.body.classList.toggle('landscapeDetail');detail.textContent='横画面：詳細表示 '+(on?'ON':'OFF')},'');
