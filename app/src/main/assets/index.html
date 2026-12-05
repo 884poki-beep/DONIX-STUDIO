@@ -2247,25 +2247,49 @@ async function generateAutoScratch(a,z,cfg){
  if(!Number.isInteger(a)||!Number.isInteger(z)||a<0||z<=a||z>project.bars)throw Error('小節範囲を確認してください。');
  if(project.tracks.length>=MAX_TRACKS)throw Error('最大32トラックです。');
  if(!cfg.density||!cfg.strength)throw Error('頻度と強さを1%以上にしてください。');
- let sec=beatSec(),rate=22050,owner=project,tracks=project.tracks.filter(t=>!t.mute),hits=new Map(),voices=[];
- for(let t of tracks){if(t.type==='audio'){if(!t.name.startsWith('DONIX AUTO SCRATCH'))for(let c of t.clips)voices.push([c.start,c.start+c.duration/sec]);continue}
- let drum=t.type==='drum'||!!t.machine,bass=/bass|ベース|rbx/i.test(t.name+' '+soundName(t));if(!drum&&!bass)continue;
- for(let n of dmNotes(t)){let bar=Math.floor(n.beat/4);if(bar<a||bar>=z||isBarMuted(t,bar))continue;let step=Math.round(n.beat*4);hits.set(step,(hits.get(step)||0)+(drum?2:1)*(n.velocity||.7));}}
- let source=buffers.get(cfg.source),src=source?.getChannelData(0),sourceClip=tracks.flatMap(t=>t.clips).find(c=>c.id===cfg.source),waves=new Map(),events=[];
- let seed=7919+a*17+z;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ let sec=beatSec(),rate=22050,owner=project,tracks=project.tracks.filter(t=>!t.mute&&(!project.tracks.some(x=>x.solo&&!x.mute)||t.solo)),hits=new Map(),voices=[],rhythmBars=new Set();
+ const addHit=(n,drum)=>{let bar=Math.floor(n.beat/4);if(bar<a||bar>=z)return;let step=Math.round(n.beat*4),w=(drum?([36,35,38,40].includes(n.pitch)?2:1):1.5)*(n.velocity||.7);if(step>=z*16)return;let h=hits.get(step)||{weight:0,offset:0};h.offset+=w*clamp(n.beat-step/4,-.11,.11);h.weight+=w;hits.set(step,h);rhythmBars.add(bar);};
+ for(let t of tracks){
+  if(t.type==='audio'){if(!t.name.startsWith('DONIX AUTO SCRATCH')&&/voice|vocal|utau|歌|ボーカル/i.test(t.name))for(let c of t.clips)voices.push([c.start,c.start+c.duration/sec]);continue}
+  let drum=t.type==='drum'||!!t.machine,bass=/bass|ベース|rbx/i.test(t.name+' '+soundName(t));
+  for(let n of dmNotes(t)){let bar=Math.floor(n.beat/4);if(isBarMuted(t,bar))continue;if(drum||bass)addHit(n,drum);else if(/voice|vocal|utau|歌|ボーカル/i.test(t.name))voices.push([n.beat,n.beat+n.length]);}
+ }
+ let source=buffers.get(cfg.source),src=source?.getChannelData(0),sourceClip=project.tracks.flatMap(t=>t.clips).find(c=>c.id===cfg.source),waves=new Map(),events=[];
  let styles=['baby','chirp','transform','flare','backspin','brake'];
- for(let bar=a;bar<z;bar++){let fill=cfg.fill&&(bar+1)%4===0;if(rnd()>Math.min(1,cfg.density/100+(fill?.35:0)))continue;
- let candidates=[];for(let step=0;step<16;step++){let beat=bar*4+step/4;if(step>13)continue;let score=rnd()*.7+(cfg.drums?(hits.get(bar*16+step)||0)*.8:0)+(fill?step/12:step%4===2?.4:0);if(cfg.space&&voices.some(v=>beat>=v[0]&&beat+.5<=v[1]))score-=3;candidates.push({beat,score})}
- candidates.sort((x,y)=>y.score-x.score);let beat=candidates[0].beat,style=styles.includes(cfg.style)?cfg.style:fill&&cfg.style==='auto'?'backspin':styles[Math.floor(rnd()*(cfg.style==='auto'?4:6))];events.push({beat,style,len:Math.min(style==='backspin'||style==='brake'?1.5:style==='flare'?1:.5,(bar+1)*4-beat)});}
- if(!events.length)events.push({beat:a*4+2,style:styles.includes(cfg.style)?cfg.style:'baby',len:.5});
+ // Choose a repeating rhythmic motif, not a random start time. Each gesture occupies a beat subdivision.
+ const patterns={baby:[0,1],chirp:[0,1,2],transform:[0,1,2,3],flare:[0,1,3],backspin:[0],brake:[0]};
+ const overlap=(b,l)=>voices.some(v=>b<v[1]&&b+l>v[0]);
+ let budget=0;
+ for(let bar=a;bar<z;bar++){
+  let fill=cfg.fill&&(bar+1)%4===0;
+  if(cfg.drums&&rhythmBars.size&&!rhythmBars.has(bar))continue;
+  budget+=cfg.density/100+(fill?.2:0);if(budget<1&&bar!==z-1)continue;
+  if(budget<.35)continue;budget=Math.max(0,budget-1);
+  let style=styles.includes(cfg.style)?cfg.style:cfg.style==='random'?styles[bar%styles.length]:fill?'transform':'baby';
+  let motif=patterns[style],len=style==='backspin'||style==='brake'?1:.25,candidates=[];
+  for(let step=0;step<16;step++){
+   if(step/4+motif[motif.length-1]/4+len>4)continue;
+   let k=bar*16+step,h=hits.get(k),prev=hits.get(k-1),next=hits.get(k+1);
+   let shift=cfg.drums&&h?h.offset/h.weight:0,beat=k/4+shift;
+   if(beat<bar*4||beat+motif[motif.length-1]/4+len>(bar+1)*4)continue;
+   if(cfg.space&&motif.some(p=>overlap(beat+p/4,len)))continue;
+   let score=(step%4===2?1.2:step%4===0?.8:0)+(fill?step/8:0);
+   if(cfg.drums)score+=(h?.weight||0)*2+(prev?.weight||0)*.6+(next?.weight||0)*.25;
+   candidates.push({beat,score});
+  }
+  candidates.sort((x,y)=>y.score-x.score||x.beat-y.beat);
+  if(!candidates.length)continue;
+  for(let p of motif)events.push({beat:candidates[0].beat+p/4,style,len});
+ }
+ if(!events.length)throw Error('スクラッチを配置できるリズムの隙間がありません。範囲・頻度・歌声の隙間優先を確認してください。');
  stop(false);let clips=[],fresh=[];
  // Group into four-bar audio blocks, limiting the number of saved clips.
  for(let base=a;base<z;base+=4){let es=events.filter(e=>e.beat>=base*4&&e.beat<Math.min(z,base+4)*4);if(!es.length)continue;
  let end=Math.max(...es.map(e=>e.beat+e.len)),length=Math.ceil((end-base*4)*sec*rate),out=new Float32Array(length);
- for(let e of es){let n=Math.max(1,Math.floor(e.len*sec*rate)),at=Math.round((e.beat-base*4)*sec*rate),key=e.style==='flare'?'transform':e.style==='backspin'?'reverse':e.style==='brake'?'tapestop':e.style;
+ for(let e of es){let n=Math.max(1,Math.floor(e.len*sec*rate)),at=Math.round((e.beat-base*4)*sec*rate),key=e.style==='backspin'?'reverse':e.style==='brake'?'tapestop':e.style==='baby'?'baby':'forward';
  if(!waves.has(key))waves.set(key,djWave('osc_dj_'+key,rate));let w=waves.get(key);
  for(let i=0;i<n&&at+i<out.length;i++){let u=i/n,x;if(src&&sourceClip){let span=Math.max(1,Math.min(sourceClip.duration*source.sampleRate,source.sampleRate*.45)),start=Math.floor((sourceClip.offset||0)*source.sampleRate),phase=e.style==='backspin'?1-u:e.style==='brake'?1-(1-u)**2:.5-.5*Math.cos(2*Math.PI*u*(e.style==='chirp'?2:1));let pos=clamp(start+phase*(span-1),0,src.length-1);x=src[Math.floor(pos)]||0;}else{x=w[Math.min(w.length-1,Math.floor(u*w.length))]||0}
- let gate=e.style==='flare'?(Math.floor(u*8)%4===2?.06:1):e.style==='transform'?(Math.floor(u*12)%2?.05:1):e.style==='chirp'?(Math.abs(Math.cos(u*4*Math.PI))>.35?1:.05):1;
+ let gate=1; // rhythmic cuts are now scheduled as separate beat-aligned gestures
  let edge=Math.min(1,i/(rate*.006),(n-1-i)/(rate*.006));out[at+i]+=x*gate*Math.max(0,edge)*cfg.strength/100*.8;}}
  let data=await asData(processedWav([out],rate)),buf=audio().createBuffer(1,out.length,rate);buf.getChannelData(0).set(out);let c={id:id(),name:'Scratch '+(base+1),data,start:base*4,offset:0,duration:buf.duration};clips.push(c);fresh.push([c.id,buf]);}
  if(project!==owner||!libCanNavigate()||project.tracks.length>=MAX_TRACKS)throw Error('プロジェクトが変更されました。再実行してください。');
