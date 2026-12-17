@@ -552,7 +552,7 @@ function summarizeAudioWarnings(warnings){let a=[...new Set(warnings)];return a.
 function scheduleMetro(c,from,to,start){if(!metro)return;for(let b=Math.ceil(from);b<to;b++){let o=c.createOscillator(),g=c.createGain(),when=start+(b-from)*beatSec();o.frequency.value=b%4===0?1500:1050;g.gain.setValueAtTime(.07,when);g.gain.exponentialRampToValueAtTime(.0001,when+.045);o.connect(g);g.connect(master);o.start(when);o.stop(when+.05);runNodes.push(o)}}
 
 
-let liveSong=null,liveTimer=0,stableMode='auto',stablePending=false,stableEnd=null;const liveEnded=new WeakSet();
+let liveSong=null,liveTimer=0,stableMode='auto',stablePreload=4,stablePending=false,stableEnd=null;const liveEnded=new WeakSet();
 function liveQueue(tracks,from,to){let entries=[];for(const t of tracks){if(t.type==='audio'){for(const clip of t.clips){const b=buffers.get(clip.id);if(!b)continue;const length=Math.min(clip.duration??b.duration,b.duration-(clip.offset||0)),end=Math.min(to,clip.start+length/beatSec());if(end>from&&clip.start<to)entries.push({t,beat:Math.max(from,clip.start),end,clip,buffer:b})}}else for(const n of dmNotes(t)){let end=Math.min(to,n.beat+n.length);if(end>from&&n.beat<to)entries.push({t,beat:Math.max(from,n.beat),end,n})}}return entries.sort((a,b)=>a.beat-b.beat)}
 function trackLiveSources(before){for(let i=before;i<runNodes.length;i++){const n=runNodes[i];if(typeof n.addEventListener==='function')n.addEventListener('ended',()=>{liveEnded.add(n);try{n.disconnect()}catch(e){}},{once:true})}}
 function liveClipSource(c,out,buffer,when,offset,dur,nodes){
@@ -570,7 +570,7 @@ async function stablePlay(tracks,from,bounds,token,warnings){
  const sec=beatSec(),end=loop?bounds.to:Math.min(bounds.to,Math.max(from+4,usedSongBars(tracks,project.bars,sec)*4)),rate=44100;
  if(stableRenderBusy)throw Error('前回の音声生成が終了していません。通常再生を選択するかアプリを再起動してください。');
  stablePending=true;$('play').textContent='■ 準備中止';
- let cursor=from,nextAt=0,first=true,queued=[],queuedSeconds=0; const signature=JSON.stringify([project,tracks.map(t=>t.id),metro,bounds.from]); if(signature!==stableSignature){stableCache.clear();stableCacheBytes=0;stableSignature=signature} stableClock={segments:[],from,sec};
+ const preload=stablePreload;let cursor=from,nextAt=0,first=true,queued=[],queuedSeconds=0; const signature=JSON.stringify([project,tracks.map(t=>t.id),metro,bounds.from]); if(signature!==stableSignature){stableCache.clear();stableCacheBytes=0;stableSignature=signature} stableClock={segments:[],from,sec};
  async function block(begin,finish){
   const key=begin.toFixed(7)+':'+finish.toFixed(7);if(stableCache.has(key))return stableCache.get(key); const warm=Math.max(bounds.from,begin-2/sec),offset=Math.round((begin-warm)*sec*rate),count=Math.max(1,Math.round((finish-begin)*sec*rate));
   const c=new OfflineAudioContext(2,offset+count,rate),g=c.createGain(),comp=c.createDynamicsCompressor(),bus=c.createGain();
@@ -592,10 +592,10 @@ async function stablePlay(tracks,from,bounds,token,warnings){
   while(token===playToken&&!first&&nextAt>ctx.currentTime+25)await new Promise(r=>setTimeout(r,100));
   if(token!==playToken)return;
   const finish=Math.min(end,cursor+4/sec);
-  if(first)status('安定再生：先読み '+Math.floor(queuedSeconds)+' / 20秒');
+  if(first)status('安定再生：先読み '+Math.floor(queuedSeconds)+' / '+preload+'秒');
   const chunk=await block(cursor,finish);if(token!==playToken)return;
   if(first){queued.push({chunk,begin:cursor,finish});queuedSeconds+=chunk.duration;cursor=finish;
-   if(queuedSeconds<20&&cursor<end-1e-7)continue;
+   if(queuedSeconds<preload&&cursor<end-1e-7)continue;
    await wake();if(token!==playToken)return;for(const q of queued)enqueue(q.chunk,q.begin,q.finish);queued=[];first=false;stablePending=false;playing=true;stableEnd=end;$('play').textContent='Ⅱ 一時停止';tick();
   }else{enqueue(chunk,cursor,finish);cursor=finish}
   status('安定再生中：'+tracks.length+'トラック / 先読み '+Math.max(0,Math.floor(nextAt-ctx.currentTime))+'秒');
@@ -1986,7 +1986,7 @@ function showStudioNotes(){let p=studioDialog('曲のノート / 歌詞'),a=node
 
 function showViewMenu(){
  let p=studioDialog('表示・小節移動'),zoom=select([['192','1×'],['96','1/2'],['48','1/4'],['24','1/8'],['12','1/16']],String(arrBarWidth),v=>{$('arrZoom').value=v;$('arrZoom').onchange({target:$('arrZoom')})}),jump=number(editBar+1,1,project.bars,1,()=>{});
- group(p,field('横方向の表示倍率',zoom));p.append(field('再生方式',select([['auto','自動（10トラック以上で安定再生）'],['on','安定再生'],['off','通常再生']],stableMode,v=>{stableMode=v;if(playing||stablePending)play(playBeat)})),node('div','hint','安定再生は事前にステレオ音声へ変換します。編集・再生開始時に再生成します。2秒ずつ生成します。生成が間に合わない場合は音切れが発生することがあります。録音時は通常再生。'));let follow=btn('再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF'),()=>{arrAutoFollow=!arrAutoFollow;follow.textContent='再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF');follow.classList.toggle('active',arrAutoFollow);if(arrAutoFollow)position()},arrAutoFollow?'active':'');p.append(follow);
+ group(p,field('横方向の表示倍率',zoom));p.append(field('再生方式',select([['auto','自動（10トラック以上で安定再生）'],['on','安定再生'],['off','通常再生']],stableMode,v=>{stableMode=v;if(playing||stablePending)play(playBeat)})),field('安定再生の先読み',select([['4','高速（4秒分）'],['8','バランス（8秒分）'],['20','安定優先（20秒分）']],String(stablePreload),v=>{stablePreload=Number(v)})),node('div','hint','安定再生は4秒分ずつ音声を生成し、再生開始後もバックグラウンドで先読みします。高速で音切れする場合は8秒または20秒分を選択してください。録音時は通常再生。'));let follow=btn('再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF'),()=>{arrAutoFollow=!arrAutoFollow;follow.textContent='再生位置の自動追従 '+(arrAutoFollow?'ON':'OFF');follow.classList.toggle('active',arrAutoFollow);if(arrAutoFollow)position()},arrAutoFollow?'active':'');p.append(follow);
  group(p,field('移動先の小節',jump),btn('移動',()=>{let value=clamp(Math.round(num(jump.value,1)),1,project.bars);closeStudioModal();jumpToBar(value)},'primary'));
  p.append(btn('曲全体を縮小表示',()=>{closeStudioModal();$('fitBars').click()}),btn('曲構成マーカー',()=>{closeStudioModal();showSections()}),btn('トラックの並び替え',()=>{closeStudioModal();showTrackOrder()}));
  let detail=btn(document.body.classList.contains('landscapeDetail')?'横画面：詳細表示 ON':'横画面：詳細表示 OFF',()=>{let on=document.body.classList.toggle('landscapeDetail');detail.textContent='横画面：詳細表示 '+(on?'ON':'OFF')},'');
