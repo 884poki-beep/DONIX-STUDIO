@@ -831,7 +831,7 @@ function vocalRatios(input,rate,key,scale,strength){let count=Math.ceil(input.le
 function granularShift(src,rate,ratios,constant=1){let out=new Float32Array(src.length),window=Math.max(64,Math.round(rate*.045)),phase=.5,prev=1,read=pos=>{if(pos<0||pos>=src.length-1)return src[Math.max(0,Math.min(src.length-1,Math.round(pos)))]||0;let i=Math.floor(pos),a=pos-i;return src[i]*(1-a)+src[i+1]*a};for(let i=0;i<src.length;i++){let idx=i/(rate*.02),j=Math.floor(idx),u=idx-j,r=ratios?(ratios[j]??1)*(1-u)+(ratios[j+1]??1)*u:constant;prev+=.012*(r-prev);phase=(phase+(prev-1)/window)%1;if(phase<0)phase+=1;let phase2=(phase+.5)%1,w=.5-.5*Math.cos(phase*Math.PI*2),d1=(phase-.5)*window,d2=(phase2-.5)*window;let shifted=w*read(i+d1)+(1-w)*read(i+d2);let wet=ratios?Math.min(1,Math.abs(prev-1)*100):Math.min(1,i/(rate*.015),(src.length-1-i)/(rate*.015));out[i]=src[i]*(1-wet)+shifted*wet}return out}
 function processedWav(channels,rate){let length=channels[0].length,bytes=new ArrayBuffer(length*4),v=new DataView(bytes);for(let i=0;i<length;i++)for(let ch=0;ch<2;ch++){let x=clamp(channels[Math.min(ch,channels.length-1)][i]||0,-1,1);v.setInt16(i*4+ch*2,Math.round(x*(x<0?32768:32767)),true)}return new Blob([wavHeader(length,rate),bytes],{type:'audio/wav'})}
 
-const VOCAL_SYNTH_RATE=22050,VOCAL_SYNTH_LIMIT=240;
+const VOCAL_SYNTH_RATE=22050,VOCAL_SYNTH_LIMIT=600;
 const SYNTH_VOWELS={a:[800,1200,2500],i:[300,2300,3100],u:[350,1250,2400],e:[500,1900,2600],o:[500,850,2400],n:[280,1100,2100]};
 const SYNTH_VOICES={female:[1.13,.75,.09],male:[.88,1.05,.04],boy:[1.23,.8,.07],robot:[1, .55,0],whisper:[1.08,.9,.55]};
 const KANA_ROWS=[['あいうえお',''],['かきくけこ','k'],['がぎぐげご','g'],['さしすせそ','s'],['ざじずぜぞ','z'],['たちつてと','t'],['だぢづでど','d'],['なにぬねの','n'],['はひふへほ','h'],['ばびぶべぼ','b'],['ぱぴぷぺぽ','p'],['まみむめも','m'],['らりるれろ','r']];
@@ -853,7 +853,7 @@ function synthTable(v,f,voice,cache){
  for(let i=0;i<table.length;i++){let x=0;for(let h=1;h<=harm;h++)x+=amps[h-1]*Math.sin(i/table.length*2*Math.PI*h);table[i]=x;peak=Math.max(peak,Math.abs(x))}if(peak>0)for(let i=0;i<table.length;i++)table[i]/=peak;cache.set(key,table);return table;
 }
 async function renderSynthMelody(notes,units,sec,bars,voice,vib,progress=()=>{}){
- if(notes.length!==units.length||!notes.length)throw Error('歌詞を割り当ててください。');let rate=VOCAL_SYNTH_RATE,start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;if(duration<=0||duration>VOCAL_SYNTH_LIMIT)throw Error('歌声生成は1回240秒までです。曲を分けてください。');
+ if(notes.length!==units.length||!notes.length)throw Error('歌詞を割り当ててください。');let rate=VOCAL_SYNTH_RATE,start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;if(duration<=0||duration>VOCAL_SYNTH_LIMIT)throw Error('歌声生成は1回600秒（10分）までです。曲を分けてください。');
  let out=new Float32Array(Math.ceil(duration*rate)),cache=new Map(),profile=SYNTH_VOICES[voice]||SYNTH_VOICES.female,prev='a',seed=12419;
  let rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2147483648-1};
  for(let k=0;k<notes.length;k++){
@@ -883,7 +883,7 @@ function renderJapaneseUnit(entry,f,len,vib,velocity,sourceRate,clarity=75){
 }
 async function renderClearJapanese(notes,units,sec,bars,vib,clarity,progress=()=>{},load=loadJapaneseVoiceBank){
  if(notes.length!==units.length||!notes.length)throw Error('歌詞を割り当ててください。');
- let start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;if(duration<=0||duration>VOCAL_SYNTH_LIMIT)throw Error('歌声生成は1回240秒までです。');
+ let start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;if(duration<=0||duration>VOCAL_SYNTH_LIMIT)throw Error('歌声生成は1回600秒（10分）までです。');
  let bank=await load(),rate=VOCAL_SYNTH_RATE,out=new Float32Array(Math.ceil(duration*rate)),prev='a',missing=new Set();
  for(let k=0;k<notes.length;k++){
   let n=notes[k],unit=units[k],[c,v]=synthPhone(unit,prev),pos=Math.round((n.beat-start)*sec*rate),len=Math.min(out.length-pos,Math.round(n.length*sec*rate)),f=440*2**((n.pitch-69)/12);
@@ -1730,7 +1730,7 @@ function utauClearNote(x,rate,entry,phone,h,pre=0){
 async function renderUtau(notes,units,sec,bars,vib,clarity,progress=()=>{},voiceId=utauSelected()){
  if(!notes.length||notes.length!==units.length)throw Error('歌詞を割り当ててください。');
  let expression=autoExpSettings(),nasalMode=utauNasalMode(voiceId),humanVoice=donixHumanVoiceSettings(),proEnabled=utauProEnabled(),clearVoice=utauClearSettings(),human=utauHumanSettings(),bank=await utauLoad(voiceId),start=notes[0].beat,end=Math.min(bars*4,notes[notes.length-1].beat+notes[notes.length-1].length),duration=(end-start)*sec;
- if(duration<=0||duration>VOCAL_SYNTH_LIMIT)throw Error('歌声生成は1回240秒までです。');
+ if(duration<=0||duration>VOCAL_SYNTH_LIMIT)throw Error('歌声生成は1回600秒（10分）までです。');
  let rate=UTAU_RATE,out=new Float32Array(Math.ceil(duration*rate)),prev='a',context='-',missing=new Set(),plan=[],mode=utauMode(),cueMode=utauCueMode(),recorded=new Map(),weakConsonants=new Set(),clickSetting=utauClickSetting(),clickAmount=clickSetting==='strong'?.85:clickSetting==='normal'?.65:0,clickTemplates=[];
  for(let k=0;k<units.length;k++){
   let unit=units[k],entry=null,lookup=unit;
