@@ -2623,18 +2623,18 @@ const WAV_RATE=44100,EXPORT_BLOCK=60*WAV_RATE;
 function wavHeader(frames,rate=WAV_RATE){const ab=new ArrayBuffer(44),v=new DataView(ab),str=(pos,s)=>{for(let i=0;i<s.length;i++)v.setUint8(pos+i,s.charCodeAt(i))};if(frames*4+36>0xffffffff)throw Error('WAVサイズ上限');str(0,'RIFF');v.setUint32(4,36+frames*4,true);str(8,'WAVE');str(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,rate,true);v.setUint32(28,rate*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,frames*4,true);return ab}
 function pcmChunk(b,offset,count,prior=null){const ab=new ArrayBuffer(count*4),v=new DataView(ab),l=b.getChannelData(0),r=b.getChannelData(1);for(let i=0;i<count;i++){let x=l[offset+i]||0,y=r[offset+i]||0;if(prior&&i<prior[0].length){let alpha=(i+1)/prior[0].length;x=prior[0][i]*(1-alpha)+x*alpha;y=prior[1][i]*(1-alpha)+y*alpha}x=clamp(x,-1,1);y=clamp(y,-1,1);v.setInt16(i*4,x<0?x*32768:x*32767,true);v.setInt16(i*4+2,y<0?y*32768:y*32767,true)}return ab}
 function exportSegments(frames,sec){const warm=Math.ceil(Math.max(16,16*sec+8)*WAV_RATE),fade=Math.floor(WAV_RATE*.06);let result=[];for(let start=0;start<frames;start+=EXPORT_BLOCK){let end=Math.min(frames,start+EXPORT_BLOCK),from=Math.max(0,start-warm),to=Math.min(frames,end+fade);result.push({start,end,from,to,offset:start-from,count:end-start,tail:to-end})}return result}
-let exportCancelled=false,exportOverlay=null,exportText=null;
-function openExportOverlay(){exportCancelled=false;exportOverlay=node('div','exportOverlay');let panel=node('div','exportPanel'),cancel=btn('中止',()=>{exportCancelled=true;cancel.disabled=true;exportText.textContent='現在の処理終了後に中止します。'});exportText=node('div','','書き出し準備中…');panel.append(node('strong','','WAV書き出し'),exportText,cancel);exportOverlay.append(panel);document.body.append(exportOverlay)}
-function exportProgress(msg){status(msg);if(exportText&&!exportCancelled)exportText.textContent=msg}
+let exportCancelled=false,exportOverlay=null,exportText=null,exportBar=null,exportClock=null,exportTimer=0,exportEpoch=0;
+function openExportOverlay(){exportCancelled=false;exportOverlay=node('div','exportOverlay');let panel=node('div','exportPanel'),cancel=btn('中止',()=>{exportCancelled=true;cancel.disabled=true;exportText.textContent='現在の処理終了後に中止します。'});exportText=node('div','','書き出し準備中…');exportBar=node('progress');exportBar.max=100;exportBar.value=0;exportBar.style.cssText='width:100%;height:18px;accent-color:#73e2ba';exportClock=node('div','hint','経過 0秒');exportEpoch=Date.now();exportTimer=setInterval(()=>{if(exportClock)exportClock.textContent='経過 '+Math.floor((Date.now()-exportEpoch)/1000)+'秒 · '+(exportCancelled?'中止待ち':'処理画面更新中')},1000);panel.append(node('strong','','WAV書き出し'),exportText,exportBar,exportClock,cancel);exportOverlay.append(panel);document.body.append(exportOverlay)}
+function exportProgress(msg,pct){status(msg);if(exportText&&!exportCancelled){exportText.textContent=msg;if(exportBar&&Number.isFinite(pct))exportBar.value=Math.max(exportBar.value,Math.min(100,pct))}}
 function checkExportCancel(){if(exportCancelled)throw Error('書き出しを中止しました')}
-function closeExportOverlay(){exportOverlay?.remove();exportOverlay=null;exportText=null}
-async function nativeAppendBuffer(ab){const chunk=196608;for(let i=0;i<ab.byteLength;i+=chunk){checkExportCancel();let blob=new Blob([ab.slice(i,Math.min(i+chunk,ab.byteLength))]),data=await asData(blob);if(!window.DonixNative.append(data.split(',')[1]))throw Error('保存データの書き込みに失敗しました')}}
+function closeExportOverlay(){clearInterval(exportTimer);exportTimer=0;exportOverlay?.remove();exportOverlay=null;exportText=null;exportBar=null;exportClock=null}
+async function nativeAppendBuffer(ab){const chunk=786432;for(let i=0;i<ab.byteLength;i+=chunk){checkExportCancel();let blob=new Blob([ab.slice(i,Math.min(i+chunk,ab.byteLength))]),data=await asData(blob);if(!window.DonixNative.append(data.split(',')[1]))throw Error('保存データの書き込みに失敗しました')}}
 async function exportMix(only=null){
  if(rendering)return;dmStopPreview();if(recording){status('録音を終了してから書き出してください。');return}
  const outputTracks=only?[only]:activeTracks();if(!outputTracks.some(t=>dmNotes(t).length||t.clips.length)){status('書き出す音源がありません。');return}
  const outputBars=chooseOutputBars(outputTracks);if(outputBars===null)return;const outputBeats=outputBars*4;stop();rendering=true;let nativeStarted=false;openExportOverlay();
  try{
-  let tracks=outputTracks,warnings=new Set(await prepareSongBanks(tracks)),sec=beatSec(),songSeconds=outputBeats*sec,frames=Math.ceil((songSeconds+5)*WAV_RATE);
+  exportProgress('音源を準備中…',0);await new Promise(r=>setTimeout(r,0));let tracks=outputTracks,warnings=new Set(await prepareSongBanks(tracks)),sec=beatSec(),songSeconds=outputBeats*sec,frames=Math.ceil((songSeconds+5)*WAV_RATE);
   checkExportCancel();if(songSeconds>3600)throw Error('WAV書き出しは60分までです');
   const name=safeName(project.name+(only?' - '+only.name:''))+'.wav',native=!!window.DonixNative,parts=[],header=wavHeader(frames);
   if(native){if(!window.DonixNative.begin(name,'audio/wav'))throw Error('保存を準備できません');nativeStarted=true;await nativeAppendBuffer(header)}else parts.push(header);
@@ -2644,12 +2644,12 @@ async function exportMix(only=null){
    let c=new OfflineAudioContext(2,x.to-x.from,WAV_RATE),g=c.createGain(),comp=c.createDynamicsCompressor();g.gain.value=.8;masterFX(c,g,comp);let bus=c.createGain();comp.connect(bus);masterStage(c,bus,c.destination,cleanMaster(project.mastering));
    let startBeat=x.from/WAV_RATE/sec,endBeat=Math.min(outputBeats,x.to/WAV_RATE/sec);
    if(startBeat<endBeat){for(let w of schedule(c,g,startBeat,endBeat,0,null,tracks))warnings.add(w)}
-   let audio=await c.startRendering();checkExportCancel();let pcm=pcmChunk(audio,x.offset,x.count,prior);
+   let renderTimer=setInterval(()=>{let done=Math.max(0,Math.min(x.count,c.currentTime*WAV_RATE-x.offset)),pct=100*(x.start+done)/frames;let elapsed=(Date.now()-exportStarted)/1000,remain=pct>1?Math.ceil(elapsed*(100-pct)/pct):null;exportProgress('音声合成中 '+Math.min(99,Math.floor(pct))+'% ('+(i+1)+' / '+segments.length+')'+(remain===null?'':' · 残り約 '+remain+' 秒'),Math.min(99,pct))},500);let audio;try{audio=await c.startRendering()}finally{clearInterval(renderTimer)}checkExportCancel();exportProgress('WAV変換・保存データ作成中 ('+(i+1)+' / '+segments.length+')',Math.min(99,100*x.start/frames));let pcm=pcmChunk(audio,x.offset,x.count,prior);
    prior=x.tail?[audio.getChannelData(0).slice(x.offset+x.count,x.offset+x.count+x.tail),audio.getChannelData(1).slice(x.offset+x.count,x.offset+x.count+x.tail)]:null;
    if(native)await nativeAppendBuffer(pcm);else parts.push(pcm);
-   audio=null;c=null;pcm=null;await new Promise(r=>setTimeout(r,0));
+   exportProgress('処理済み '+Math.floor(x.end/frames*100)+'% ('+(i+1)+' / '+segments.length+')',Math.min(99,100*x.end/frames));audio=null;c=null;pcm=null;await new Promise(r=>setTimeout(r,0));
   }
-  exportProgress('WAV生成完了 100% · 保存準備中');checkExportCancel();if(warnings.size&&!confirm('音源の警告：'+summarizeAudioWarnings([...warnings])+'\nこの状態で保存しますか？'))throw Error('書き出しを中止しました');
+  exportProgress('WAV生成完了 100% · 保存準備中',100);checkExportCancel();if(warnings.size&&!confirm('音源の警告：'+summarizeAudioWarnings([...warnings])+'\nこの状態で保存しますか？'))throw Error('書き出しを中止しました');
   if(native){if(!window.DonixNative.finish())throw Error('保存先の選択を開始できません');nativeStarted=false;status('保存先を選択してください。')}else await download(new Blob(parts,{type:'audio/wav'}),name,'audio/wav');
  }catch(e){if(nativeStarted)window.DonixNative.cancel();status('WAV書き出し: '+e.message)}finally{closeExportOverlay();rendering=false}
 }
