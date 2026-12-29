@@ -2458,10 +2458,10 @@ function makeMidi(tracks,bpm,bars){const endTick=bars*4*MIDI_PPQ,mel=tracks.filt
  const header=new Uint8Array([77,84,104,100,0,0,0,6,0,1,(chunks.length>>>8)&255,chunks.length&255,MIDI_PPQ>>>8,MIDI_PPQ&255]);parts.push(header,...chunks.flat());return parts
 }
 
-function midiImportPlan(m,bar,bars,existing){let offset=(bar-1)*4;if(!Number.isInteger(bar)||bar<1||bar>MAX_BARS||offset+m.bars*4>MAX_BEATS)throw Error('512小節を超えるため配置できません。');if(existing+m.tracks.length>MAX_TRACKS)throw Error('32トラックを超えるため取り込めません。');return {bars:Math.max(bars,bar-1+m.bars),tracks:m.tracks.map(g=>({...g,notes:g.notes.map(n=>({...n,beat:n.beat+offset}))}))}}
-async function applyMidiImport(file,m,asNew,bar=1){
+function midiImportPlan(m,bar,bars,existing,align=false){let first=m.tracks.reduce((min,t)=>t.notes.reduce((n,x)=>Math.min(n,x.beat),min),Infinity),trim=align&&Number.isFinite(first)?first:0,offset=(bar-1)*4-trim;if(!Number.isInteger(bar)||bar<1||bar>MAX_BARS||offset+m.bars*4>MAX_BEATS)throw Error('512小節を超えるため配置できません。');if(existing+m.tracks.length>MAX_TRACKS)throw Error('32トラックを超えるため取り込めません。');return {bars:Math.max(bars,Math.ceil((offset+m.bars*4)/4)),tracks:m.tracks.map(g=>({...g,notes:g.notes.map(n=>({...n,beat:n.beat+offset}))}))}}
+async function applyMidiImport(file,m,asNew,bar=1,align=false){
  if(!libCanNavigate())return;if(!asNew&&libMode!=='studio')return;
- let plan;try{plan=midiImportPlan(m,asNew?1:bar,asNew?MAX_BARS:project.bars,asNew?0:project.tracks.length)}catch(e){libError(e);return}
+ let plan;try{plan=midiImportPlan(m,asNew?1:bar,asNew?MAX_BARS:project.bars,asNew?0:project.tracks.length,!asNew&&align)}catch(e){libError(e);return}
  if(asNew&&libMode==='studio'&&libDirty()&&!confirm('現在の未保存の編集を破棄して新規曲を開きますか？ 必要なら先に保存してください。'))return;
  closeStudioModal();stop();dmStopPreview();
  if(asNew){libResetStudio();libProjectId=null;libVersionId=null;libBaseline=null;project={version:1,name:file.name.replace(/\.[^.]+$/,'')||'Imported MIDI',bpm:m.bpm,bars:MAX_BARS,workspaceVersion:1,tracks:[]};buffers.clear();updateMasterFX('reverb',.12);updateMasterFX('chorus',0);updateMastering()}
@@ -2533,11 +2533,11 @@ async function importMidiBatch(files){
 async function importMidi(file){
  if(!libCanNavigate())return;if(file.size>16*1024*1024)throw Error('MIDIは16MBまでです');
  let origin=project,mode=libMode,m=parseMidi(await file.arrayBuffer());if(origin!==project||mode!==libMode||!libCanNavigate())return;
- let p=studioDialog('MIDIファイル取り込み');p.append(node('strong','',file.name),node('div','hint',m.tracks.length+'トラック / '+m.bars+'小節 / BPM '+m.bpm+' / '+m.tracks.reduce((n,t)=>n+t.notes.length,0)+'音符'));let firstBeat=m.tracks.reduce((min,t)=>t.notes.reduce((n,x)=>Math.min(n,x.beat),min),Infinity);if(firstBeat>=4)p.append(node('div','hint','最初の音符は '+(Math.floor(firstBeat/4)+1)+' 小節目からです。先頭の空白小節も維持します。'));
+ let p=studioDialog('MIDIファイル取り込み');p.append(node('strong','',file.name),node('div','hint',m.tracks.length+'トラック / '+m.bars+'小節 / BPM '+m.bpm+' / '+m.tracks.reduce((n,t)=>n+t.notes.length,0)+'音符'));let firstBeat=m.tracks.reduce((min,t)=>t.notes.reduce((n,x)=>Math.min(n,x.beat),min),Infinity);if(firstBeat>=4)p.append(node('div','hint','最初の音符は '+(Math.floor(firstBeat/4)+1)+' 小節目からです。既存曲への追加時は空白の扱いを選択できます。'));
  for(let g of m.tracks.slice(0,8))p.append(node('div','hint',g.name+' · '+(g.ch===9?'Drums':GM_NAMES.get('gm_'+g.program)||'MIDI')+' · '+g.notes.length+'音符'));
  for(let w of m.warnings)p.append(node('div','hint',w));
  p.append(btn('新規プロジェクトとして開く',()=>applyMidiImport(file,m,true),'primary'));
- if(mode==='studio'){let a=number(editBar+1,1,MAX_BARS,1,()=>{});p.append(field('追加開始小節',a),node('div','hint','既存曲に追加する場合は現在の曲のBPMを使用し、元のMIDIの空白小節も維持します。'),btn('現在の曲にトラックを追加',()=>applyMidiImport(file,m,false,+a.value)))}
+ if(mode==='studio'){let a=number(editBar+1,1,MAX_BARS,1,()=>{}),align=select([['align','最初の音符を指定小節に合わせる'],['keep','元の空白を維持する']],'align',()=>{});p.append(field('追加開始小節',a),field('先頭の空白',align),node('div','hint','現在の曲のBPMを使用します。全トラックを同じ量だけ移動し、音符間のタイミングを維持します。'),btn('現在の曲にトラックを追加',()=>applyMidiImport(file,m,false,+a.value,align.value==='align')))}
  p.append(btn('キャンセル',closeStudioModal));
 }
 
