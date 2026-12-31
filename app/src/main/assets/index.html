@@ -2442,7 +2442,7 @@ function parseMidi(ab){
   const get=(ch,program)=>{let key=ch+':'+program;if(!channels.has(key))channels.set(key,{ch,program,notes:[],volume:.8,pan:0});return channels.get(key)};
   let programs=Array(16).fill(0),volumes=Array(16).fill(.8),pans=Array(16).fill(0);
   while(at<end){if(++eventCount>1500000)throw Error('MIDIイベント数が上限を超えています');tick+=vlq(end);if(tick>ppq*MAX_BEATS*4)throw Error('MIDIの長さが上限を超えています');let status=byte(end),first=null;if(status<128){if(!running)throw Error('不正なランニングステータス');first=status;status=running}
-   if(status===255){running=0;let kind=byte(end),n=vlq(end);need(n,end);if(kind===3)name=new TextDecoder().decode(u.subarray(at,at+n)).slice(0,100);if(kind===81&&n===3){let us=u[at]*65536+u[at+1]*256+u[at+2];if(us>0)tempos.push({tick,us})}if(kind===88&&n>=2)meters.push({num:u[at],den:2**u[at+1]});at+=n;if(kind===47){maxTick=Math.max(maxTick,tick);break}continue}
+   if(status===255){running=0;let kind=byte(end),n=vlq(end);need(n,end);if(kind===3)name=new TextDecoder().decode(u.subarray(at,at+n)).slice(0,100);if(kind===81&&n===3){let us=u[at]*65536+u[at+1]*256+u[at+2];if(us>0)tempos.push({tick,us})}if(kind===88&&n>=2)meters.push({tick,num:u[at],den:2**u[at+1]});at+=n;if(kind===47){maxTick=Math.max(maxTick,tick);break}continue}
    if(status===240||status===247){running=0;let n=vlq(end);need(n,end);at+=n;warnings.add('SysExは省略します');continue}
    if(status<128||status>=240)throw Error('未対応のMIDIイベント');
    running=status;let cmd=status&240,ch=status&15,d1=first??byte(end),d2=(cmd===192||cmd===208)?0:byte(end);if(d1>=128||d2>=128)throw Error('不正なMIDIデータ');
@@ -2458,8 +2458,9 @@ function parseMidi(ab){
  }
  if(!tracks.length)throw Error('MIDI音符が見つかりません');if(tracks.length>MAX_TRACKS)throw Error('MIDIトラックが32を超えています');if(maxTick/ppq>MAX_BEATS)throw Error('512小節を超えています');
  tempos.sort((a,b)=>a.tick-b.tick);let us=tempos[0]?.tick===0?tempos[0].us:500000,bpm=Math.round(60000000/us);if(tempos.some(t=>t.us!==us))warnings.add('途中のテンポ変化は取り込まず、最初のBPMで再生します');if(bpm<40||bpm>240)warnings.add('BPMを40〜240の範囲に調整します');if(meters.some(m=>m.num!==4||m.den!==4))warnings.add('拍子は4/4として表示します');
- return {tracks,bpm:clamp(bpm,40,240),bars:Math.max(1,Math.ceil(maxTick/ppq/4)),warnings:[...warnings]};
+ return {tracks,bpm:clamp(bpm,40,240),bars:Math.max(1,Math.ceil(maxTick/ppq/4)),warnings:[...warnings],meters,maxBeat:maxTick/ppq};
 }
+function midiBarConvert(m){let a=m.meters?.[0];if(!a||a.tick!==0||!a.num||!a.den||m.meters.some(x=>x.num!==a.num||x.den!==a.den))return m;let factor=a.den/a.num;if(factor===1)return m;let bars=Math.max(1,Math.ceil(m.maxBeat*factor/4));if(bars>MAX_BARS)throw Error('変換後512小節を超えます');return {...m,bars,bpm:clamp(Math.round(m.bpm*factor),40,240),tracks:m.tracks.map(t=>({...t,notes:t.notes.map(n=>({...n,beat:n.beat*factor,length:n.length*factor}))}))}}
 function midiVar(n){n=Math.floor(n);if(n<0||n>0xfffffff)throw Error('MIDI時間範囲外');let arr=[n&127];while((n=Math.floor(n/128)))arr.unshift((n&127)|128);return arr}
 function midiChunk(tag,bytes){let n=bytes.length;return Uint8Array.from([...tag].map(x=>x.charCodeAt(0)).concat([n>>>24,(n>>>16)&255,(n>>>8)&255,n&255]))}
 function midiTrack(events,endTick){events.sort((a,b)=>a.tick-b.tick||a.order-b.order);let bytes=[],prev=0;for(let e of events){bytes.push(...midiVar(e.tick-prev),...e.data);prev=e.tick}bytes.push(...midiVar(Math.max(prev,endTick)-prev),255,47,0);let data=Uint8Array.from(bytes);return [midiChunk('MTrk',data),data]}
@@ -2549,8 +2550,8 @@ async function importMidi(file){
  let p=studioDialog('MIDIファイル取り込み');p.append(node('strong','',file.name),node('div','hint',m.tracks.length+'トラック / '+m.bars+'小節 / BPM '+m.bpm+' / '+m.tracks.reduce((n,t)=>n+t.notes.length,0)+'音符'));let firstBeat=m.tracks.reduce((min,t)=>t.notes.reduce((n,x)=>Math.min(n,x.beat),min),Infinity);if(Number.isFinite(firstBeat))p.append(node('div','hint','最初の音符：'+(Math.floor(firstBeat/4)+1)+'小節目 / '+(Math.round((firstBeat%4)*1000)/1000+1)+'拍目。小節内の休符を維持できます。'));
  for(let g of m.tracks.slice(0,8))p.append(node('div','hint',g.name+' · '+(g.ch===9?'Drums':GM_NAMES.get('gm_'+g.program)||'MIDI')+' · '+g.notes.length+'音符'));
  for(let w of m.warnings)p.append(node('div','hint',w));
- p.append(btn('新規プロジェクトとして開く',()=>applyMidiImport(file,m,true),'primary'));
- if(mode==='studio'){let a=number(editBar+1,1,MAX_BARS,1,()=>{}),align=select([['bar','最初の小節を指定小節に合わせる（拍位置維持）'],['keep','元の空白をすべて維持する'],['note','最初の音符を小節の頭に合わせる']],'bar',()=>{});p.append(field('追加開始小節',a),field('先頭の空白',align),node('div','hint','現在の曲のBPMを使用します。全トラックを同じ量だけ移動し、音符間のタイミングを維持します。'),btn('現在の曲にトラックを追加',()=>applyMidiImport(file,m,false,+a.value,align.value==='keep'?false:align.value)))}
+ let meter=m.meters?.[0],convert=select([['bars','元の小節構成を維持（4/4換算）'],['time','元の四分音符位置を維持']],'bars',()=>{}),canConvert=meter&&meter.tick===0&&meter.num>0&&meter.den>0&&meter.num!==meter.den&&m.meters.every(x=>x.num===meter.num&&x.den===meter.den);if(canConvert)p.append(field('元の拍子 '+meter.num+'/'+meter.den,convert),node('div','hint','小節維持では音符位置と長さを換算します。新規曲はBPMも換算（40〜240）。既存曲のBPMは変更しません。'));let chosenMidi=()=>canConvert&&convert.value==='bars'?midiBarConvert(m):m;p.append(btn('新規プロジェクトとして開く',()=>{try{applyMidiImport(file,chosenMidi(),true)}catch(e){libError(e)}},'primary'));
+ if(mode==='studio'){let a=number(editBar+1,1,MAX_BARS,1,()=>{}),align=select([['bar','最初の小節を指定小節に合わせる（拍位置維持）'],['keep','元の空白をすべて維持する'],['note','最初の音符を小節の頭に合わせる']],'bar',()=>{});p.append(field('追加開始小節',a),field('先頭の空白',align),node('div','hint','現在の曲のBPMを使用します。全トラックを同じ量だけ移動し、音符間のタイミングを維持します。'),btn('現在の曲にトラックを追加',()=>{try{applyMidiImport(file,chosenMidi(),false,+a.value,align.value==='keep'?false:align.value)}catch(e){libError(e)}}))}
  p.append(btn('キャンセル',closeStudioModal));
 }
 
