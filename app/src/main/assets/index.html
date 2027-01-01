@@ -2551,7 +2551,7 @@ async function importMidi(file){
  for(let g of m.tracks.slice(0,8))p.append(node('div','hint',g.name+' · '+(g.ch===9?'Drums':GM_NAMES.get('gm_'+g.program)||'MIDI')+' · '+g.notes.length+'音符'));
  for(let w of m.warnings)p.append(node('div','hint',w));
  let meter=m.meters?.[0],convert=select([['bars','元の小節構成を維持（4/4換算）'],['time','元の四分音符位置を維持']],'bars',()=>{}),canConvert=meter&&meter.tick===0&&meter.num>0&&meter.den>0&&meter.num!==meter.den&&m.meters.every(x=>x.num===meter.num&&x.den===meter.den);if(canConvert)p.append(field('元の拍子 '+meter.num+'/'+meter.den,convert),node('div','hint','小節維持では音符位置と長さを換算します。新規曲はBPMも換算（40〜240）。既存曲のBPMは変更しません。'));let chosenMidi=()=>canConvert&&convert.value==='bars'?midiBarConvert(m):m;p.append(btn('新規プロジェクトとして開く',()=>{try{applyMidiImport(file,chosenMidi(),true)}catch(e){libError(e)}},'primary'));
- if(mode==='studio'){let a=number(editBar+1,1,MAX_BARS,1,()=>{}),align=select([['bar','最初の小節を指定小節に合わせる（拍位置維持）'],['keep','元の空白をすべて維持する'],['note','最初の音符を小節の頭に合わせる']],'bar',()=>{});p.append(field('追加開始小節',a),field('先頭の空白',align),node('div','hint','現在の曲のBPMを使用します。全トラックを同じ量だけ移動し、音符間のタイミングを維持します。'),btn('現在の曲にトラックを追加',()=>{try{applyMidiImport(file,chosenMidi(),false,+a.value,align.value==='keep'?false:align.value)}catch(e){libError(e)}}))}
+ if(mode==='studio'){let a=number(1,1,MAX_BARS,1,()=>{}),align=select([['keep','元の空白をすべて維持する'],['bar','最初の小節を指定小節に合わせる（拍位置維持）'],['note','最初の音符を小節の頭に合わせる']],'keep',()=>{});p.append(field('追加開始小節',a),field('先頭の空白',align),node('div','hint','初期設定は1小節目・元の空白を維持です。元の小節位置に配置します。現在の曲のBPMを使用します。'),btn('現在の曲にトラックを追加',()=>{try{applyMidiImport(file,chosenMidi(),false,+a.value,align.value==='keep'?false:align.value)}catch(e){libError(e)}}))}
  p.append(btn('キャンセル',closeStudioModal));
 }
 
